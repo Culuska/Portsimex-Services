@@ -155,3 +155,46 @@ export function EmptyState({ message }: { message: string }) {
     </div>
   );
 }
+
+const FOLD_TONE = {
+  muted: "text-zinc-500",
+  good: "text-emerald-600 dark:text-emerald-400",
+  warn: "text-amber-700 dark:text-amber-400",
+  bad: "text-red-600 dark:text-red-400",
+} as const;
+
+/**
+ * A card that opens and closes: the title and a one-line status stay
+ * visible, the detail shows on click. Keeps long pages short. Links to
+ * "#id" open it (see FoldOpener).
+ */
+export function Fold({
+  id,
+  title,
+  status,
+  tone = "muted",
+  open = false,
+  children,
+}: {
+  id?: string;
+  title: string;
+  status?: React.ReactNode;
+  tone?: keyof typeof FOLD_TONE;
+  open?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <details id={id} open={open} className="group scroll-mt-6 rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-5 py-4 hover:bg-zinc-50 dark:hover:bg-zinc-900/50 [&::-webkit-details-marker]:hidden">
+        <span className="flex items-center gap-2 font-semibold text-zinc-900 dark:text-zinc-50">
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden className="shrink-0 text-zinc-400 transition-transform group-open:rotate-90">
+            <path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          </svg>
+          {title}
+        </span>
+        {status && <span className={`text-right text-xs font-semibold ${FOLD_TONE[tone]}`}>{status}</span>}
+      </summary>
+      <div className="border-t border-zinc-100 px-5 pb-5 pt-4 dark:border-zinc-800">{children}</div>
+    </details>
+  );
+}

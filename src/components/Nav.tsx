@@ -7,28 +7,28 @@ import type { Role } from "@/lib/roles";
 
 type NavLink = { href: string; label: string; anyOf?: string[] };
 
-// The menu is grouped by department; each link shows only to users holding
-// one of its permissions (pages and actions enforce the same permissions
-// server-side).
+// The menu is grouped by what people do, in plain words; each link shows
+// only to users holding one of its permissions (pages and actions enforce
+// the same permissions server-side), so every person sees only their own
+// department's pages. Old screens from the first version of the app sit in
+// their own group, for full-access users only.
 const GROUPS: { key: string; label: string; links: NavLink[] }[] = [
   {
-    key: "operations",
-    label: "Operations",
+    key: "work",
+    label: "Work",
     links: [
-      { href: "/service-requests", label: "Service Requests", anyOf: ["requests.manage", "requests.approve"] },
       { href: "/jobs", label: "Jobs", anyOf: ["jobs.view"] },
-      { href: "/cases", label: "Tax & Immigration Cases", anyOf: ["jobs.view"] },
-      { href: "/reminders", label: "Follow-ups & Alerts", anyOf: ["jobs.view"] },
-      { href: "/shipments", label: "Shipments", anyOf: ["shipments.manage"] },
-      { href: "/agencies", label: "Government Agencies", anyOf: ["jobs.view", "agencies.manage"] },
+      { href: "/service-requests", label: "Customer requests", anyOf: ["requests.manage", "requests.approve"] },
+      { href: "/cases", label: "Government cases", anyOf: ["jobs.view"] },
+      { href: "/reminders", label: "Follow-ups", anyOf: ["jobs.view"] },
     ],
   },
   {
-    key: "crm",
-    label: "Clients & Sales",
+    key: "customers",
+    label: "Customers",
     links: [
-      { href: "/clients", label: "Clients", anyOf: ["clients.view"] },
-      { href: "/quotes", label: "Quotes", anyOf: ["quotes.manage"] },
+      { href: "/clients", label: "Customers", anyOf: ["clients.view"] },
+      { href: "/quotes", label: "Quotations", anyOf: ["quotes.manage"] },
     ],
   },
   {
@@ -36,40 +36,49 @@ const GROUPS: { key: string; label: string; links: NavLink[] }[] = [
     label: "Finance",
     links: [
       { href: "/finance/handover", label: "Jobs from Operations", anyOf: ["invoices.manage", "finance.view"] },
-      { href: "/finance", label: "Finance Overview", anyOf: ["finance.view"] },
       { href: "/invoices", label: "Invoices", anyOf: ["invoices.view"] },
-      { href: "/finance/advances", label: "Client Advances", anyOf: ["finance.view", "payments.record"] },
       { href: "/expenses", label: "Expenses", anyOf: ["expenses.view"] },
-      { href: "/finance/bills", label: "Supplier Bills", anyOf: ["finance.view", "bills.manage"] },
-      { href: "/finance/reports/profit-loss", label: "Financial Reports", anyOf: ["reports.financial"] },
-      { href: "/reports", label: "Profitability", anyOf: ["reports.operational"] },
+      { href: "/finance/bills", label: "Supplier bills", anyOf: ["finance.view", "bills.manage"] },
+      { href: "/finance/advances", label: "Customer advances", anyOf: ["finance.view", "payments.record"] },
+      { href: "/finance", label: "Cash & bank", anyOf: ["finance.view"] },
+      { href: "/reports", label: "Profit by job", anyOf: ["reports.operational"] },
+      { href: "/finance/reports/profit-loss", label: "Financial reports", anyOf: ["reports.financial"] },
       { href: "/accounting", label: "Accounting", anyOf: ["reports.financial"] },
     ],
   },
   {
-    key: "purchasing",
-    label: "Purchasing",
+    key: "suppliers",
+    label: "Suppliers",
     links: [
-      { href: "/purchase-requests", label: "Purchase Requests", anyOf: ["purchases.manage", "purchases.approve"] },
-      { href: "/vendors", label: "Vendors", anyOf: ["vendors.manage"] },
+      { href: "/vendors", label: "Suppliers", anyOf: ["vendors.manage"] },
+      { href: "/purchase-requests", label: "Purchase requests", anyOf: ["purchases.manage", "purchases.approve"] },
     ],
   },
   {
     key: "admin",
-    label: "Administration",
+    label: "Settings",
     links: [
-      { href: "/services", label: "Service Catalog", anyOf: ["catalog.manage"] },
-      { href: "/users", label: "Users & Roles", anyOf: ["users.manage"] },
-      { href: "/settings", label: "Settings", anyOf: ["settings.manage"] },
-      { href: "/audit", label: "Audit Trail", anyOf: ["audit.view"] },
-      { href: "/ministries", label: "Tax Exemption Registry", anyOf: ["__admin__"] },
-      { href: "/ministry", label: "Tax Exemption Queue", anyOf: ["__admin__"] },
-      { href: "/deliveries", label: "Deliveries", anyOf: ["__admin__"] },
+      { href: "/users", label: "Users & roles", anyOf: ["users.manage"] },
+      { href: "/settings", label: "Company settings", anyOf: ["settings.manage"] },
+      { href: "/services", label: "Services & procedures", anyOf: ["catalog.manage"] },
+      { href: "/agencies", label: "Government offices", anyOf: ["agencies.manage"] },
+      { href: "/audit", label: "History log", anyOf: ["audit.view"] },
+    ],
+  },
+  {
+    key: "old",
+    label: "Old screens",
+    links: [
+      { href: "/shipments", label: "Shipments (old)", anyOf: ["__admin__"] },
+      { href: "/ministries", label: "Exemption registry (old)", anyOf: ["__admin__"] },
+      { href: "/ministry", label: "Exemption queue (old)", anyOf: ["__admin__"] },
+      { href: "/deliveries", label: "Deliveries (old)", anyOf: ["__admin__"] },
     ],
   },
 ];
 
-const DASHBOARD: NavLink = { href: "/", label: "Dashboard", anyOf: ["jobs.view", "finance.view", "invoices.view", "expenses.view", "clients.view"] };
+const NEW_WORK: NavLink = { href: "/work/new", label: "+ New work", anyOf: ["requests.manage"] };
+const DASHBOARD: NavLink = { href: "/", label: "My work", anyOf: ["jobs.view", "finance.view", "invoices.view", "expenses.view", "clients.view"] };
 
 // Roles scoped to the ministry-clearance module get a focused menu instead
 // of the full internal ops app (which shows every client's data).
@@ -168,9 +177,20 @@ export default function Nav({
 
   return (
     <nav className="flex flex-col gap-1">
+      {allowed(NEW_WORK) && (
+        <Link
+          href={NEW_WORK.href}
+          onClick={onNavigate}
+          className={`mb-2 block rounded-md px-3 py-2 text-center text-sm font-semibold transition-colors ${
+            matches(NEW_WORK.href) ? "bg-brand-700 text-white" : "bg-brand-600 text-white hover:bg-brand-700"
+          }`}
+        >
+          {NEW_WORK.label}
+        </Link>
+      )}
       {allowed(DASHBOARD) && (
         <Link href="/" onClick={onNavigate} className={linkClass(pathname === "/")}>
-          Dashboard
+          {DASHBOARD.label}
         </Link>
       )}
       {groups.map((g) => {

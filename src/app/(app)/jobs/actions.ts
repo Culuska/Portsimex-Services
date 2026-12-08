@@ -20,14 +20,14 @@ import {
   isJobActive,
   JobRuleError,
 } from "@/lib/job-rules";
-import { parseFields, parseTasks } from "@/lib/service-templates";
+import { parseFields } from "@/lib/service-templates";
 import { appendNote, exemptionEvidenceBlocker, exemptionProcedure, isExemptionService, jobExemptionRoute, linkedExemptionNumber, parseRoute, routeLabel, canHaveLinkedExemption } from "@/lib/exemption-procedure";
 import { createJob } from "@/lib/jobs";
+import { applyFreightRoute, replaceWorkflow } from "@/lib/workflow";
 import { canInvoice, canReopen, FINANCE_STATUS_LABEL, type FinanceStatus } from "@/lib/handover-rules";
 import { unbilledServiceCharges } from "@/lib/handover";
 import { redirect } from "next/navigation";
-import type { DocumentTemplate } from "@/lib/service-templates";
-import { FREIGHT_MODES, freightKindOf, freightProcedure, isFreightMode, jobFields, jobFreightMode, procedureLabel } from "@/lib/freight-procedures";
+import { freightKindOf, freightProcedure, isFreightMode, jobFields, jobFreightMode, procedureLabel } from "@/lib/freight-procedures";
 import { dateValue, fillEmptyDetails } from "@/lib/case-details";
 import { STAGE_EVENTS, stagesToAutoComplete } from "@/lib/case-status";
 
@@ -642,33 +642,8 @@ export async function setFreightRouteAction(jobId: string, mode: string): Promis
   }
 
   const proc = freightProcedure(kind, mode);
-  const now = new Date();
-  const key = (n: string) => n.trim().toLowerCase();
-  // Open checklist items from the generic template or the other route are replaced.
-  const replaceableTasks = new Set(
-    [...parseTasks(job.service.tasks), ...FREIGHT_MODES.flatMap((m) => freightProcedure(kind, m).tasks)].map((t) => key(t.title)),
-  );
-
   await prisma.$transaction(async (tx) => {
-    await replaceWorkflow(tx, job, proc.stages, proc.documents, now);
-
-    const stale = job.tasks.filter((t) => t.status === "TODO" && !t.notes && replaceableTasks.has(key(t.title)));
-    if (stale.length) await tx.jobTask.deleteMany({ where: { id: { in: stale.map((t) => t.id) } } });
-    const remaining = new Set(job.tasks.filter((t) => !stale.includes(t)).map((t) => key(t.title)));
-    const toCreate = proc.tasks.filter((t) => !remaining.has(key(t.title)));
-    if (toCreate.length) {
-      await tx.jobTask.createMany({
-        data: toCreate.map((t) => ({
-          jobId,
-          title: t.title,
-          assigneeId: job.responsibleId,
-          priority: job.priority,
-          dueDate: t.dueOffsetDays !== undefined ? new Date(now.getTime() + t.dueOffsetDays * 86_400_000) : null,
-        })),
-      });
-    }
-
-    await tx.job.update({ where: { id: jobId }, data: { details: { ...details, mode } as Prisma.InputJsonValue } });
+    await applyFreightRoute(tx, job, kind, mode, new Date());
     await audit(tx, user, {
       action: "JOB_ROUTE_SET",
       module: "Jobs",
@@ -683,42 +658,6 @@ export async function setFreightRouteAction(jobId: string, mode: string): Promis
   });
   refresh(jobId);
   return ok;
-}
-
-type WorkflowJob = {
-  id: string;
-  stages: { status: string }[];
-  documents: { id: string; name: string; required: boolean; isOutput: boolean; received: boolean; waived: boolean; fileUrl: string | null }[];
-};
-
-// Replaces a job's stages (restarting at the first) and document checklist.
-// Documents already received, waived or uploaded are always kept; any of
-// those the new checklist doesn't list stop blocking completion.
-async function replaceWorkflow(tx: Prisma.TransactionClient, job: WorkflowJob, stages: { name: string; requiresDocuments?: boolean }[], documents: DocumentTemplate[], now: Date) {
-  const key = (n: string) => n.trim().toLowerCase();
-  const newDocNames = new Set(documents.map((d) => key(d.name)));
-  await tx.jobStage.deleteMany({ where: { jobId: job.id } });
-  await tx.jobStage.createMany({
-    data: stages.map((st, i) => ({
-      jobId: job.id,
-      position: i,
-      name: st.name,
-      requiresDocuments: st.requiresDocuments ?? false,
-      status: i === 0 ? "IN_PROGRESS" : "PENDING",
-      startedAt: i === 0 ? now : null,
-    })),
-  });
-  for (const d of job.documents) {
-    const kept = d.received || d.waived || !!d.fileUrl;
-    const inNew = newDocNames.has(key(d.name));
-    if (!kept && !inNew) await tx.jobDocument.delete({ where: { id: d.id } });
-    else if (kept && !inNew && (d.required || d.isOutput)) await tx.jobDocument.update({ where: { id: d.id }, data: { required: false, isOutput: false } });
-  }
-  for (const d of documents) {
-    const existing = job.documents.find((x) => key(x.name) === key(d.name));
-    if (existing) await tx.jobDocument.update({ where: { id: existing.id }, data: { required: d.required, isOutput: d.isOutput ?? false } });
-    else await tx.jobDocument.create({ data: { jobId: job.id, name: d.name, required: d.required, isOutput: d.isOutput ?? false } });
-  }
 }
 
 // ---------------------------------------------------------------------------

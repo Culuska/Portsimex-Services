@@ -27,7 +27,8 @@ import { HandoverCard } from "./HandoverCard";
 import { canInvoice, canReopen, type FinanceStatus } from "@/lib/handover-rules";
 import { unbilledServiceCharges } from "@/lib/handover";
 import { unwaiveDocumentAction, waiveDocumentAction } from "../case-actions";
-import { Badge, Card, PageHeader } from "@/components/ui";
+import { Badge, Card, Fold, PageHeader } from "@/components/ui";
+import FoldOpener from "@/components/FoldOpener";
 import { JourneyPanel, RecordChain } from "@/components/Journey";
 import { jobJourney } from "@/lib/journey";
 import SimpleActionButton from "@/components/SimpleActionButton";
@@ -56,8 +57,9 @@ const btnPrimary = "rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text
 const btnGreen = "rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60";
 const btnSmall = "rounded border border-zinc-300 px-2 py-0.5 text-xs text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 disabled:opacity-60";
 
-export default async function JobPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function JobPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ new?: string }> }) {
   const { id } = await params;
+  const { new: justOpened } = await searchParams;
   // Permission plus job-level access (service line / assigned jobs only).
   const me = await requireJobAccess(id, "jobs.view");
 
@@ -154,6 +156,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
 
   return (
     <div>
+      <FoldOpener />
       <RecordChain
         items={[
           { label: job.client.name, href: `/clients/${job.clientId}` },
@@ -180,14 +183,15 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
         }
       />
 
+      {justOpened && (
+        <p className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
+          <span className="font-semibold">Job {job.jobNumber} is open.</span> Follow &ldquo;What to do now&rdquo; below, one step at a time.
+          {linkedExemptions.length > 0 && <> The exemption file {linkedExemptions.map((x) => x.jobNumber).join(", ")} was opened too.</>}
+        </p>
+      )}
       {job.status === "CANCELLED" && (
         <p className="mb-4 rounded-md bg-zinc-100 px-4 py-3 text-sm text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
           Cancelled {formatDate(job.cancelledAt)}: {job.cancelReason}
-        </p>
-      )}
-      {active && missingDocs.length > 0 && (
-        <p className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-          DOCUMENTATION INCOMPLETE -- missing: {missingDocs.map((d) => d.name).join(", ")}
         </p>
       )}
 
@@ -217,7 +221,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           </details>
         )}
       </JourneyPanel>
-      {(toComplete.length > 0 || toClose.length > 0) && (
+      {(toClose.length > 0 || (toComplete.length > 0 && !stage)) && (
         <div className="mb-6 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
           <p className="font-medium">{toClose.length > 0 ? "Before this job can be closed:" : "Before this job can be completed:"}</p>
           <ul className="mt-1 list-disc pl-5">
@@ -405,13 +409,13 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           </Card>
 
           {/* Documents */}
-          <Card id="documents">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="font-semibold text-zinc-900 dark:text-zinc-50">Document checklist</h2>
-              <span className={`text-xs font-semibold ${missingDocs.length === 0 ? "text-emerald-600" : "text-red-600"}`}>
-                {missingDocs.length === 0 ? "Supporting documents complete" : `${missingDocs.length} required missing`}
-              </span>
-            </div>
+          <Fold
+            id="documents"
+            title="Documents"
+            status={missingDocs.length === 0 ? "All required documents in" : `${missingDocs.length} required missing: ${missingDocs.slice(0, 3).map((d) => d.name).join(", ")}${missingDocs.length > 3 ? "…" : ""}`}
+            tone={missingDocs.length === 0 ? "good" : "bad"}
+            open={active && missingDocs.length > 0}
+          >
             <ul className="flex flex-col divide-y divide-zinc-100 dark:divide-zinc-800">
               {job.documents.map((d) => (
                 <li key={d.id} className="py-3">
@@ -485,7 +489,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
                 </ActionForm>
               </div>
             )}
-          </Card>
+          </Fold>
 
           {isCase && (
             <SubmissionsCard
@@ -501,8 +505,14 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           )}
 
           {/* Tasks */}
-          <Card>
-            <h2 className="mb-3 font-semibold text-zinc-900 dark:text-zinc-50">Tasks</h2>
+          <Fold
+            id="tasks"
+            title="Tasks"
+            status={(() => {
+              const open = job.tasks.filter((t) => t.status !== "DONE" && t.status !== "CANCELLED").length;
+              return open === 0 ? "None open" : `${open} open`;
+            })()}
+          >
             <ul className="flex flex-col divide-y divide-zinc-100 dark:divide-zinc-800">
               {job.tasks.map((t) => {
                 const late = t.dueDate && t.status !== "DONE" && t.status !== "CANCELLED" && t.dueDate < new Date(new Date().setHours(0, 0, 0, 0));
@@ -545,16 +555,19 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
                 </ActionForm>
               </div>
             )}
-          </Card>
+          </Fold>
 
           {/* Costs & billing */}
-          <Card id="costs">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-semibold text-zinc-900 dark:text-zinc-50">Costs</h2>
-              {job.status !== "CLOSED" && job.status !== "CANCELLED" && (
+          <Fold
+            id="costs"
+            title="Costs"
+            status={costRows.length === 0 ? "None yet" : `${formatCurrency(fin.costs)} · ${costRows.length} cost${costRows.length === 1 ? "" : "s"}`}
+          >
+            {job.status !== "CLOSED" && job.status !== "CANCELLED" && (
+              <div className="mb-3">
                 <Link href={`/expenses/new?jobId=${job.id}`} className={btnPrimary}>Record a cost</Link>
-              )}
-            </div>
+              </div>
+            )}
             {costRows.length === 0 ? (
               <p className="text-sm text-zinc-500">No costs recorded against this job yet.</p>
             ) : (
@@ -596,10 +609,15 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
                 </table>
               </div>
             )}
-          </Card>
+          </Fold>
 
-          <Card id="billing">
-            <h2 className="mb-3 font-semibold text-zinc-900 dark:text-zinc-50">Billing</h2>
+          <Fold
+            id="billing"
+            title="Billing"
+            status={fin.invoiced > 0 ? `${formatCurrency(fin.invoiced)} invoiced${fin.outstanding > 0.005 ? ` · ${formatCurrency(fin.outstanding)} due` : " · paid"}` : canInvoice(financeStatus) ? "Ready to invoice" : "Not yet"}
+            tone={canInvoice(financeStatus) && fin.invoiced === 0 ? "warn" : "muted"}
+            open={isFinance && canInvoice(financeStatus) && (fin.invoiced === 0 || !!pendingServiceCharges)}
+          >
             {lineRows.length > 0 && (
               <ul className="mb-4 flex flex-col divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
                 {lineRows.map((l) => (
@@ -662,7 +680,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             ) : (
               lineRows.length === 0 && <p className="text-sm text-zinc-500">Nothing billed.</p>
             )}
-          </Card>
+          </Fold>
         </div>
 
         <div className="flex flex-col gap-6">
@@ -732,8 +750,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           </Card>
 
           {/* Details */}
-          <Card>
-            <h2 className="mb-3 font-semibold text-zinc-900 dark:text-zinc-50">Job details</h2>
+          <Fold id="details" title="Job details" status="Shipment and service information">
             {job.service.category === "IMMIGRATION" && (
               <p className="mb-3 rounded bg-zinc-50 px-3 py-2 text-xs text-zinc-500 dark:bg-zinc-900">
                 Portsimex provides administrative and document support only. Decisions are made by the immigration authorities.
@@ -789,11 +806,10 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
               </div>
             </ActionForm>
             {job.description && <p className="mt-4 whitespace-pre-wrap border-t border-zinc-100 pt-3 text-sm text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">{job.description}</p>}
-          </Card>
+          </Fold>
 
           {/* History */}
-          <Card>
-            <h2 className="mb-3 font-semibold text-zinc-900 dark:text-zinc-50">History</h2>
+          <Fold id="history" title="History" status={`${history.length} event${history.length === 1 ? "" : "s"}`}>
             <ul className="flex flex-col gap-2 text-xs text-zinc-500">
               {history.map((h) => (
                 <li key={h.id}>
@@ -801,7 +817,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
                 </li>
               ))}
             </ul>
-          </Card>
+          </Fold>
         </div>
       </div>
     </div>

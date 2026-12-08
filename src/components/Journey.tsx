@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Journey, NextAction } from "@/lib/journey";
 
-// The Request -> Approval -> Operations -> Billing -> Payment -> Closed bar,
+// The Request -> Approval -> Operations -> Finance review -> Billing -> Payment -> Closed bar,
 // shown the same way on the dashboard, requests, jobs and invoices.
 export function JourneyBar({ journey, compact = false }: { journey: Journey; compact?: boolean }) {
   return (
@@ -67,21 +67,19 @@ export function JourneyPanel({ journey, children }: { journey: Journey; children
         {journey.cancelled ? (
           <p className="text-sm text-zinc-500">Cancelled -- nothing more to do.</p>
         ) : next ? (
-          <div className="flex min-w-0 flex-1 items-start gap-3">
-            <span className="mt-0.5 text-xs font-semibold uppercase tracking-wide text-zinc-400">Next</span>
-            <div className="min-w-0">
-              <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-zinc-50">
-                {next.href ? (
-                  <Link href={next.href} className="hover:underline">
-                    {next.label} →
-                  </Link>
-                ) : (
-                  next.label
-                )}
-                <WhoBadge who={next.who} />
-              </p>
-              {next.hint && <p className="text-xs text-zinc-500">{next.hint}</p>}
-            </div>
+          <div className="min-w-0 flex-1 rounded-md border-l-4 border-brand-600 bg-brand-50 px-4 py-3 dark:bg-brand-950/40">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-700 dark:text-brand-300">What to do now</p>
+            <p className="mt-0.5 flex flex-wrap items-center gap-2 text-base font-semibold text-zinc-900 dark:text-zinc-50">
+              {next.href ? (
+                <Link href={next.href} className="hover:underline">
+                  {next.label} →
+                </Link>
+              ) : (
+                next.label
+              )}
+              <WhoBadge who={next.who} />
+            </p>
+            {next.hint && <p className="text-sm text-zinc-600 dark:text-zinc-400">{next.hint}</p>}
           </div>
         ) : (
           <p className="text-sm font-medium text-emerald-700 dark:text-emerald-400">All done -- completed, billed, paid and closed.</p>
