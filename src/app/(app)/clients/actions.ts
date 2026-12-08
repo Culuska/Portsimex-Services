@@ -96,6 +96,8 @@ export async function createClientAction(
     data: {
       name: parsed.data.name,
       mnemonic,
+      // New customers wait for a manager to check their registration.
+      status: "PENDING",
       email: parsed.data.email || null,
       phone: parsed.data.phone || null,
       address: parsed.data.address || null,

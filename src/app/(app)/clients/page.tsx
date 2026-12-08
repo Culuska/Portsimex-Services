@@ -45,7 +45,7 @@ export default async function ClientsPage() {
                     </Link>
                   </td>
                   <td className="px-4 py-3">
-                    <Badge status={c.stage} />
+                    <Badge status={c.status === "ACTIVE" ? c.stage : c.status} />
                   </td>
                   <td className="px-4 py-3 text-zinc-500">
                     {c.email || c.phone || "—"}

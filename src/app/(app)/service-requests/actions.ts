@@ -8,7 +8,7 @@ import { requirePermission } from "@/lib/session";
 import { hasPermission } from "@/lib/permission-catalog";
 import { audit } from "@/lib/audit";
 import { nextServiceRequestNumber } from "@/lib/numbering";
-import { openJobsForRequest } from "@/lib/requests";
+import { customerBlock, openJobsForRequest } from "@/lib/requests";
 import { canMoveRequest, MANAGER_ONLY, type RequestStatus } from "@/lib/request-rules";
 
 type State = { error: string | null };
@@ -58,6 +58,8 @@ export async function createServiceRequestAction(_prev: State, formData: FormDat
     return { error: "Only a manager can approve a request and open its jobs." };
   }
 
+  const blocked = await customerBlock(prisma, d.clientId);
+  if (blocked) return { error: blocked };
   const services = await prisma.serviceDefinition.findMany({ where: { id: { in: d.serviceIds }, active: true } });
   if (services.length !== new Set(d.serviceIds).size) return { error: "One of the chosen services is no longer offered." };
   if (d.quoteId) {
@@ -111,6 +113,10 @@ export async function moveServiceRequestAction(id: string, to: RequestStatus): P
   if (MANAGER_ONLY.includes(to) && !hasPermission(user.grant, "requests.approve")) return { error: "Only a manager can do that." };
   const sr = await prisma.serviceRequest.findUniqueOrThrow({ where: { id }, include: { jobs: true } });
   if (!canMoveRequest(sr.status, to)) return { error: `A ${sr.status.toLowerCase()} request can't be moved to ${to.toLowerCase()}.` };
+  if (to === "APPROVED") {
+    const blocked = await customerBlock(prisma, sr.clientId);
+    if (blocked) return { error: blocked };
+  }
   if (to === "CANCELLED" && sr.jobs.some((j) => j.status !== "CANCELLED")) {
     return { error: "Cancel this request's jobs first -- work has already started." };
   }

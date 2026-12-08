@@ -48,3 +48,11 @@ export async function openJobsForRequest(tx: Tx, user: { id: string; name?: stri
   return created;
 }
 
+
+/** Why no new work may be opened for this customer, or null. */
+export async function customerBlock(db: Tx | typeof prisma, clientId: string): Promise<string | null> {
+  const c = await db.client.findUnique({ where: { id: clientId }, select: { name: true, status: true, statusReason: true } });
+  if (!c) return "Customer not found.";
+  if (c.status === "SUSPENDED") return `${c.name} is suspended${c.statusReason ? ` (${c.statusReason})` : ""}. A manager must reactivate them before new work.`;
+  return null;
+}

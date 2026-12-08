@@ -13,7 +13,7 @@ import { requirePermission } from "@/lib/session";
 import { hasPermission } from "@/lib/permission-catalog";
 import { audit } from "@/lib/audit";
 import { nextServiceRequestNumber } from "@/lib/numbering";
-import { openJobsForRequest } from "@/lib/requests";
+import { customerBlock, openJobsForRequest } from "@/lib/requests";
 import { applyFreightRoute } from "@/lib/workflow";
 import { FREIGHT_MODE_LABELS, freightKindOf, type FreightMode } from "@/lib/freight-procedures";
 import { canHaveLinkedExemption, isExemptionService } from "@/lib/exemption-procedure";
@@ -51,6 +51,8 @@ export async function createWorkAction(_prev: State, formData: FormData): Promis
     prisma.serviceDefinition.findUnique({ where: { id: d.serviceId } }),
   ]);
   if (!client) return { error: "Customer not found." };
+  const blocked = await customerBlock(prisma, client.id);
+  if (blocked) return { error: blocked };
   if (!service?.active) return { error: "That service is no longer offered." };
   const kind = freightKindOf(service.code);
   if (kind && !d.mode) return { error: "Choose Airport or Seaport -- it decides the steps and documents." };

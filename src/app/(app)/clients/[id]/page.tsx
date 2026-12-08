@@ -14,6 +14,10 @@ import ClientForm from "../ClientForm";
 import NoteForm from "../NoteForm";
 import FollowUpForm from "../FollowUpForm";
 import { updateClientAction, toggleFollowUpAction } from "../actions";
+import { addContactAction, reactivateClientAction, removeContactAction, suspendClientAction, verifyClientAction } from "../check-actions";
+import ActionForm, { fieldClass } from "@/components/ActionForm";
+import SimpleActionButton from "@/components/SimpleActionButton";
+import { hasPermission } from "@/lib/permission-catalog";
 
 export default async function ClientDetailPage({
   params,
@@ -37,6 +41,8 @@ export default async function ClientDetailPage({
       clientNotes: { orderBy: { createdAt: "desc" }, include: { author: true } },
       followUps: { orderBy: { dueDate: "asc" } },
       serviceRates: true,
+      contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] },
+      verifiedBy: { select: { name: true } },
     },
   });
 
@@ -71,6 +77,8 @@ export default async function ClientDetailPage({
   const documents = client.jobs.flatMap((j) => j.documents.map((d) => ({ ...d, jobNumber: j.jobNumber, jobId: j.id })));
 
   const boundUpdate = updateClientAction.bind(null, client.id);
+  const canCheck = hasPermission(viewer.grant, "requests.approve");
+  const canEdit = hasPermission(viewer.grant, "clients.manage");
   const serviceRates = Object.fromEntries(
     client.serviceRates.map((r) => [r.serviceType, r.markupPercent.toString()]),
   );
@@ -88,11 +96,53 @@ export default async function ClientDetailPage({
             <Link href={`/finance/advances?client=${client.id}`} className="rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">
               Advances
             </Link>
-            <ButtonLink href={`/service-requests/new?clientId=${client.id}`}>New service request</ButtonLink>
-            <Badge status={client.stage} />
+            {hasPermission(viewer.grant, "requests.manage") && client.status !== "SUSPENDED" && <ButtonLink href={`/work/new?clientId=${client.id}`}>+ New work</ButtonLink>}
+            <Badge status={client.status === "ACTIVE" ? client.stage : client.status} />
           </div>
         }
       />
+
+      {/* Customer check: verify new customers, suspend or reactivate */}
+      {client.status !== "ACTIVE" ? (
+        <div
+          className={`mb-4 flex flex-wrap items-start justify-between gap-4 rounded-md border px-4 py-3 text-sm ${
+            client.status === "SUSPENDED"
+              ? "border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+              : "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+          }`}
+        >
+          <div>
+            <p className="font-semibold">{client.status === "SUSPENDED" ? "Suspended -- no new work" : "Not verified yet"}</p>
+            <p>{client.status === "SUSPENDED" ? client.statusReason : "A manager checks the registration / licence, then verifies the customer."}</p>
+          </div>
+          {canCheck && client.status === "PENDING" && (
+            <ActionForm action={verifyClientAction.bind(null, client.id)} submitLabel="Verify customer" className="flex flex-wrap items-center gap-2">
+              <input name="registrationNumber" required defaultValue={client.registrationNumber ?? client.taxNumber ?? ""} placeholder="Registration / licence no." aria-label="Registration number" className={fieldClass} />
+            </ActionForm>
+          )}
+          {canCheck && client.status === "SUSPENDED" && <SimpleActionButton action={reactivateClientAction.bind(null, client.id)} label="Reactivate" />}
+        </div>
+      ) : (
+        <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+          <span className="font-medium text-emerald-700 dark:text-emerald-400">✓ Verified customer</span>
+          {client.registrationNumber && <span>Registration {client.registrationNumber}</span>}
+          {client.verifiedAt && (
+            <span>
+              by {client.verifiedBy?.name ?? "a manager"} on {formatDate(client.verifiedAt)}
+            </span>
+          )}
+          {canCheck && (
+            <details className="relative">
+              <summary className="cursor-pointer text-red-700 hover:underline dark:text-red-400">Suspend…</summary>
+              <div className="absolute z-10 mt-1 w-72 rounded-md border border-zinc-200 bg-white p-3 shadow-lg dark:border-zinc-800 dark:bg-zinc-950">
+                <ActionForm action={suspendClientAction.bind(null, client.id)} submitLabel="Suspend customer" confirmMessage="Suspend this customer? No new work can be opened for them.">
+                  <input name="reason" required placeholder="Reason (e.g. unpaid invoices)" className={fieldClass} />
+                </ActionForm>
+              </div>
+            </details>
+          )}
+        </p>
+      )}
 
       {creditCheck && (creditCheck.over || creditCheck.near) && (
         <p className={`mb-4 rounded-md px-4 py-3 text-sm ${creditCheck.over ? "bg-red-50 text-red-800 dark:bg-red-950/40 dark:text-red-300" : "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"}`}>
@@ -195,6 +245,46 @@ export default async function ClientDetailPage({
               <div><dt className="text-xs text-zinc-500">Tax / registration</dt><dd>{client.taxNumber ?? "—"}</dd></div>
               <div><dt className="text-xs text-zinc-500">Currency</dt><dd>{client.currency}</dd></div>
             </dl>
+          </Card>
+
+          <Card>
+            <h2 className="mb-3 font-semibold text-zinc-900 dark:text-zinc-50">Contact people</h2>
+            {client.contacts.length === 0 ? (
+              <p className="mb-3 text-sm text-zinc-500">No contacts yet{client.contactPerson ? ` -- main contact on file: ${client.contactPerson}` : ""}.</p>
+            ) : (
+              <ul className="mb-3 flex flex-col divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
+                {client.contacts.map((c) => (
+                  <li key={c.id} className="flex flex-wrap items-start justify-between gap-2 py-2">
+                    <div>
+                      <p className="font-medium text-zinc-900 dark:text-zinc-50">
+                        {c.name}
+                        {c.isPrimary && <span className="ml-2 rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-semibold text-brand-800 dark:bg-brand-900/40 dark:text-brand-300">Main</span>}
+                      </p>
+                      <p className="text-xs text-zinc-500">{[c.position, c.phone, c.email].filter(Boolean).join(" · ")}</p>
+                    </div>
+                    {canEdit && <SimpleActionButton action={removeContactAction.bind(null, client.id, c.id)} label="Remove" confirmMessage={`Remove ${c.name}?`} className="text-xs text-zinc-500 hover:text-red-700 hover:underline" />}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {canEdit && (
+              <details>
+                <summary className="cursor-pointer text-sm font-medium text-brand-700 hover:underline dark:text-brand-300">+ Add a contact</summary>
+                <div className="mt-3">
+                  <ActionForm action={addContactAction.bind(null, client.id)} submitLabel="Add contact">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <input name="name" required placeholder="Name" className={fieldClass} />
+                      <input name="position" placeholder="Position (e.g. Logistics Officer)" className={fieldClass} />
+                      <input name="phone" placeholder="Phone" className={fieldClass} />
+                      <input name="email" type="email" placeholder="Email" className={fieldClass} />
+                    </div>
+                    <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+                      <input type="checkbox" name="isPrimary" className="h-4 w-4 accent-brand-600" /> Main contact
+                    </label>
+                  </ActionForm>
+                </div>
+              </details>
+            )}
           </Card>
 
           <Card>
