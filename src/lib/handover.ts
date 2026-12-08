@@ -97,7 +97,7 @@ export async function usersWithPermission(permission: Permission, db: Db = prism
   return users.map((u) => u.id);
 }
 
-export async function notify(db: Db, userIds: string[], jobId: string, message: string) {
+export async function notify(db: Db, userIds: string[], jobId: string | null, message: string) {
   const ids = [...new Set(userIds)];
   if (ids.length === 0) return;
   await db.notification.createMany({ data: ids.map((userId) => ({ userId, jobId, type: "APPROVAL_NEEDED" as const, message })) });

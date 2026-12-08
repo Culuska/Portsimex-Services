@@ -26,6 +26,7 @@ import { createJob } from "@/lib/jobs";
 import { applyFreightRoute, replaceWorkflow } from "@/lib/workflow";
 import { canInvoice, canReopen, FINANCE_STATUS_LABEL, type FinanceStatus } from "@/lib/handover-rules";
 import { unbilledServiceCharges } from "@/lib/handover";
+import { CLEAR_INVOICE_APPROVAL } from "@/lib/invoice-approval";
 import { redirect } from "next/navigation";
 import { freightKindOf, freightProcedure, isFreightMode, jobFields, jobFreightMode, procedureLabel } from "@/lib/freight-procedures";
 import { dateValue, fillEmptyDetails } from "@/lib/case-details";
@@ -583,7 +584,8 @@ export async function invoiceJobAction(jobId: string, _prev: State, formData: Fo
     }
     let inv;
     if (draftInvoiceId) {
-      inv = await tx.invoice.update({ where: { id: draftInvoiceId }, data: { items: { create: lines } } });
+      // New lines need a fresh approval.
+      inv = await tx.invoice.update({ where: { id: draftInvoiceId }, data: { items: { create: lines }, ...CLEAR_INVOICE_APPROVAL } });
     } else {
       const due = new Date();
       due.setDate(due.getDate() + (job.client.paymentTermsDays ?? 14));

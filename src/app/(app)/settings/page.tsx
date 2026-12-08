@@ -34,6 +34,11 @@ export default async function SettingsPage() {
                   </span>
                 </label>
                 <label className="flex flex-col gap-1 text-sm">
+                  Invoices above this total need a second manager&apos;s approval before they are issued
+                  <input name="invoiceApprovalThreshold" type="number" min="0" step="0.01" defaultValue={s.invoiceApprovalThreshold ?? ""} placeholder="No approval step" className={`${fieldClass} w-40`} />
+                  <span className="text-xs text-zinc-500">The approver needs the &quot;Authorize payments&quot; permission and can&apos;t be the person who asked. Leave empty to switch off.</span>
+                </label>
+                <label className="flex flex-col gap-1 text-sm">
                   Supplier payments, expense payouts and refunds above this amount need the &quot;Authorize payments&quot; permission
                   <input name="paymentAuthorizationThreshold" type="number" min="0" step="0.01" defaultValue={s.paymentAuthorizationThreshold} className={`${fieldClass} w-40`} />
                 </label>

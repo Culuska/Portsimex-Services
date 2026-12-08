@@ -12,6 +12,9 @@ import { businessDate, checkAdvanceApplication, creditState, FinanceRuleError, s
 import { hasPermission } from "@/lib/permission-catalog";
 import { advanceRemaining, clientOutstanding, syncInvoiceStatus } from "@/lib/finance";
 import { audit } from "@/lib/audit";
+import { getSettings } from "@/lib/settings";
+import { approverError, CLEAR_INVOICE_APPROVAL, invoiceApprovalState } from "@/lib/invoice-approval";
+import { notify, usersWithPermission } from "@/lib/handover";
 
 const paymentMethods = [
   "BANK_TRANSFER",
@@ -132,6 +135,10 @@ export async function issueInvoiceAction(id: string): Promise<State> {
   const draft = await prisma.invoice.findUniqueOrThrow({ where: { id }, include: { items: true, client: true } });
   if (draft.status !== "DRAFT") return ok;
   if (draft.items.length === 0) return { error: "An invoice needs at least one line before it can be issued." };
+  const approval = invoiceApprovalState({ total: invoiceGrandTotal(draft), approvalRequestedAt: draft.approvalRequestedAt, approvedAt: draft.approvedAt }, (await getSettings()).invoiceApprovalThreshold);
+  if (approval === "NEEDED" || approval === "REQUESTED") {
+    return { error: approval === "NEEDED" ? "This invoice is above the approval amount -- ask a manager to approve it first." : "Waiting for a manager to approve this invoice." };
+  }
   const credit = creditState(draft.client.creditLimit === null ? null : Number(draft.client.creditLimit), await clientOutstanding(prisma, draft.clientId), invoiceGrandTotal(draft));
   if (credit?.over && !hasPermission(user.grant, "payments.authorize")) {
     return { error: `Over the credit limit: ${draft.client.name} would owe ${credit.after.toFixed(2)} against a limit of ${credit.limit.toFixed(2)}. A manager who can authorize payments must issue this invoice.` };
@@ -200,7 +207,8 @@ export async function updateInvoiceAdjustmentsAction(id: string, _prev: State, f
     return { error: `The discount can't exceed the service fees (${t.serviceSubtotal.toFixed(2)}); re-charged costs aren't discounted.` };
   }
   await prisma.$transaction(async (tx) => {
-    await tx.invoice.update({ where: { id }, data: parsed.data });
+    // New amounts need a fresh approval.
+    await tx.invoice.update({ where: { id }, data: { ...parsed.data, ...CLEAR_INVOICE_APPROVAL } });
     await audit(tx, user, {
       action: "INVOICE_ADJUSTED",
       module: "Billing",
@@ -349,4 +357,55 @@ export async function deleteDraftInvoiceAction(id: string) {
   await prisma.invoice.delete({ where: { id } });
   revalidatePath("/invoices");
   redirect("/invoices");
+}
+
+// ---------------------------------------------------------------------------
+// Approval of big invoices (maker-checker)
+// ---------------------------------------------------------------------------
+
+export async function requestInvoiceApprovalAction(id: string): Promise<State> {
+  const user = await requirePermission("invoices.manage");
+  const inv = await prisma.invoice.findUniqueOrThrow({ where: { id }, include: { items: true, client: { select: { name: true } } } });
+  if (inv.status !== "DRAFT") return { error: "Only a draft invoice needs approval." };
+  if (inv.items.length === 0) return { error: "Add the invoice lines first." };
+  const state = invoiceApprovalState({ total: invoiceGrandTotal(inv), approvalRequestedAt: inv.approvalRequestedAt, approvedAt: inv.approvedAt }, (await getSettings()).invoiceApprovalThreshold);
+  if (state !== "NEEDED") return state === "NOT_NEEDED" ? { error: "This invoice doesn't need approval." } : ok;
+  await prisma.$transaction(async (tx) => {
+    await tx.invoice.update({ where: { id }, data: { approvalRequestedAt: new Date(), approvalRequestedById: user.id } });
+    await audit(tx, user, {
+      action: "INVOICE_APPROVAL_REQUESTED",
+      module: "Billing",
+      entityType: "Invoice",
+      entityId: id,
+      reference: inv.invoiceNumber,
+      message: `${user.name} asked for approval of ${inv.invoiceNumber} (${invoiceGrandTotal(inv).toFixed(2)}).`,
+    });
+    const approvers = (await usersWithPermission("payments.authorize", tx)).filter((u) => u !== user.id);
+    await notify(tx, approvers, inv.items.find((i) => i.jobId)?.jobId ?? null, `Approve invoice ${inv.invoiceNumber} for ${inv.client.name}: ${invoiceGrandTotal(inv).toFixed(2)}.`);
+  });
+  refreshInvoice(id);
+  return ok;
+}
+
+export async function approveInvoiceAction(id: string): Promise<State> {
+  const user = await requirePermission("invoices.manage", "payments.authorize");
+  const inv = await prisma.invoice.findUniqueOrThrow({ where: { id }, include: { items: true } });
+  if (inv.status !== "DRAFT") return { error: "Only a draft invoice can be approved." };
+  if (!inv.approvalRequestedAt) return { error: "Approval hasn't been requested." };
+  const err = approverError({ id: user.id, superAdmin: user.grant.superAdmin, canAuthorize: hasPermission(user.grant, "payments.authorize") }, inv.approvalRequestedById);
+  if (err) return { error: err };
+  await prisma.$transaction(async (tx) => {
+    await tx.invoice.update({ where: { id }, data: { approvedAt: new Date(), approvedById: user.id } });
+    await audit(tx, user, {
+      action: "INVOICE_APPROVED",
+      module: "Billing",
+      entityType: "Invoice",
+      entityId: id,
+      reference: inv.invoiceNumber,
+      message: `${user.name} approved ${inv.invoiceNumber} (${invoiceGrandTotal(inv).toFixed(2)}).`,
+    });
+    if (inv.approvalRequestedById) await notify(tx, [inv.approvalRequestedById], inv.items.find((i) => i.jobId)?.jobId ?? null, `Invoice ${inv.invoiceNumber} was approved -- it can be issued.`);
+  });
+  refreshInvoice(id);
+  return ok;
 }

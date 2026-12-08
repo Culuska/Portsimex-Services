@@ -21,7 +21,12 @@ import {
   deleteDraftInvoiceAction,
   issueInvoiceAction,
   updateInvoiceAdjustmentsAction,
+  requestInvoiceApprovalAction,
+  approveInvoiceAction,
 } from "../actions";
+import { approverError, invoiceApprovalState } from "@/lib/invoice-approval";
+import { getSettings } from "@/lib/settings";
+import { hasPermission as can } from "@/lib/permission-catalog";
 import PaymentForm from "../PaymentForm";
 
 export default async function InvoiceDetailPage({
@@ -39,6 +44,8 @@ export default async function InvoiceDetailPage({
       items: { include: { job: { include: { service: true, serviceRequest: { select: { id: true, requestNumber: true } } } } } },
       payments: { orderBy: { paidAt: "desc" }, include: { moneyAccount: true, advance: true } },
       overpaymentCredits: true,
+      approvalRequestedBy: { select: { name: true } },
+      approvedBy: { select: { name: true } },
     },
   });
 
@@ -53,6 +60,8 @@ export default async function InvoiceDetailPage({
   const overdue = open && balance > 0.005 && invoice.status !== "DRAFT" && invoice.dueDate < new Date(new Date().setHours(0, 0, 0, 0));
   const boundDelete = deleteDraftInvoiceAction.bind(null, invoice.id);
   const boundIssue = issueInvoiceAction.bind(null, invoice.id);
+  const approval = invoiceApprovalState({ total: t.total, approvalRequestedAt: invoice.approvalRequestedAt, approvedAt: invoice.approvedAt }, (await getSettings()).invoiceApprovalThreshold);
+  const canApproveThis = approval === "REQUESTED" && !approverError({ id: me.id, superAdmin: me.grant.superAdmin, canAuthorize: can(me.grant, "payments.authorize") }, invoice.approvalRequestedById);
   const jobs = [...new Map(invoice.items.filter((i) => i.job).map((i) => [i.job!.id, i.job!])).values()];
   const requests = [...new Map(jobs.filter((j) => j.serviceRequest).map((j) => [j.serviceRequest!.id, j.serviceRequest!])).values()];
   const journey = invoiceJourney({
@@ -191,8 +200,34 @@ export default async function InvoiceDetailPage({
                     {credit.over && " Only a manager who can authorize payments can issue it."}
                   </p>
                 )}
+                {approval !== "NOT_NEEDED" && (
+                  <div
+                    className={`rounded-md border px-3 py-2 text-sm ${
+                      approval === "APPROVED"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200"
+                        : "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+                    }`}
+                  >
+                    {approval === "NEEDED" && <p>This invoice is above the approval amount. A second manager must approve it before it is issued.</p>}
+                    {approval === "REQUESTED" && (
+                      <p>
+                        Approval requested by {invoice.approvalRequestedBy?.name ?? "—"} on {formatDate(invoice.approvalRequestedAt)}.{" "}
+                        {canApproveThis ? "Check the lines and approve." : "Waiting for another manager."}
+                      </p>
+                    )}
+                    {approval === "APPROVED" && (
+                      <p>
+                        ✓ Approved by {invoice.approvedBy?.name ?? "—"} on {formatDate(invoice.approvedAt)}. Changing lines, discount or tax needs a new approval.
+                      </p>
+                    )}
+                    <div className="mt-2 flex gap-2">
+                      {approval === "NEEDED" && <SimpleActionButton action={requestInvoiceApprovalAction.bind(null, invoice.id)} label="Ask for approval" />}
+                      {canApproveThis && <SimpleActionButton action={approveInvoiceAction.bind(null, invoice.id)} label="Approve invoice" confirmMessage="Approve this invoice for issue?" />}
+                    </div>
+                  </div>
+                )}
                 <div className="flex items-start gap-4">
-                  <SimpleActionButton action={boundIssue} label="Issue invoice" pendingLabel="Issuing..." />
+                  {(approval === "NOT_NEEDED" || approval === "APPROVED") && <SimpleActionButton action={boundIssue} label="Issue invoice" pendingLabel="Issuing..." />}
                   {isSuperAdmin(me.role) && (
                     <form action={boundDelete}>
                       <button type="submit" className="text-sm text-red-600 hover:underline">
