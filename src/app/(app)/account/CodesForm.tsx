@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { fieldClass } from "@/components/ActionForm";
+import { fieldClass } from "@/components/field-class";
 
 type CodesState = { error: string | null; codes?: string[] };
 

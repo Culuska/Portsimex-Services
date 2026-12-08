@@ -76,5 +76,5 @@ export default function ActionForm({
   );
 }
 
-export const fieldClass =
-  "rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-brand-500";
+// The style lives in a plain module so server pages can use it too.
+export { fieldClass } from "./field-class";

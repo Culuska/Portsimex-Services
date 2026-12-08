@@ -1,4 +1,5 @@
-import ActionForm, { fieldClass } from "@/components/ActionForm";
+import ActionForm from "@/components/ActionForm";
+import { fieldClass } from "@/components/field-class";
 import { PERMISSION_LAYOUT } from "@/lib/permission-catalog";
 import PermissionGroup from "./PermissionGroup";
 import { SERVICE_CATEGORIES, SERVICE_CATEGORY_LABELS } from "@/lib/service-templates";

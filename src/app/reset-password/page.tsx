@@ -1,6 +1,7 @@
 import Link from "next/link";
 import AuthCard from "@/components/AuthCard";
-import ActionForm, { fieldClass } from "@/components/ActionForm";
+import ActionForm from "@/components/ActionForm";
+import { fieldClass } from "@/components/field-class";
 import { findValidResetToken } from "@/lib/auth-tokens";
 import { resetPasswordAction } from "@/lib/password-actions";
 import { PASSWORD_MIN_LENGTH } from "@/lib/security-rules";

@@ -1,6 +1,7 @@
 import { formatCurrency, formatDate } from "@/lib/format";
 import { Card } from "@/components/ui";
-import ActionForm, { fieldClass } from "@/components/ActionForm";
+import ActionForm from "@/components/ActionForm";
+import { fieldClass } from "@/components/field-class";
 import SimpleActionButton from "@/components/SimpleActionButton";
 import { canSubmit, FINANCE_STAGES, FINANCE_STATUS_LABEL, financeStageOf, readConfirmations, readServiceCharges, type FinanceStatus } from "@/lib/handover-rules";
 import { jobChecklist, loadHandover } from "@/lib/handover";

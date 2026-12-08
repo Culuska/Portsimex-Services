@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import AuthCard from "@/components/AuthCard";
-import ActionForm, { fieldClass } from "@/components/ActionForm";
+import ActionForm from "@/components/ActionForm";
+import { fieldClass } from "@/components/field-class";
 import { getCurrentUser } from "@/lib/session";
 import { changePasswordAction } from "@/lib/password-actions";
 import { PASSWORD_MIN_LENGTH } from "@/lib/security-rules";

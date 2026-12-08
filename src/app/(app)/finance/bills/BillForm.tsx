@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { fieldClass } from "@/components/ActionForm";
+import { fieldClass } from "@/components/field-class";
 
 type Line = { description: string; categoryName: string; amount: string; jobId: string; billingType: string; markupAmount: string };
 const blank = (): Line => ({ description: "", categoryName: "", amount: "", jobId: "", billingType: "NON_BILLABLE", markupAmount: "" });

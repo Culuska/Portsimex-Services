@@ -17,6 +17,7 @@ import { isExpenseBilled, type InvoiceStatus } from "@/lib/job-finance";
 import { syncBillStatus } from "@/lib/finance";
 import { businessDate } from "@/lib/finance-rules";
 import { chargesLocked, chargesLockedMessage, type FinanceStatus } from "@/lib/handover-rules";
+import { chargePricing } from "@/lib/charge-rules";
 
 const billingTypes = ["NON_BILLABLE", "BILLABLE", "BILLABLE_WITH_MARKUP"] as const;
 
@@ -113,6 +114,19 @@ export async function createExpenseAction(
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Invalid input" };
   }
+  // A catalog charge: the handling fee comes from its markup / fixed price
+  // when the officer leaves it empty.
+  const chargeTypeId = String(formData.get("chargeTypeId") ?? "") || null;
+  const chargeType = chargeTypeId ? await prisma.chargeType.findUnique({ where: { id: chargeTypeId } }) : null;
+  if (chargeTypeId && !chargeType) return { error: "That charge is no longer in the catalog." };
+  if (chargeType && parsed.data.billingType === "BILLABLE_WITH_MARKUP" && parsed.data.markupAmount === "") {
+    const price = chargePricing(parsed.data.amount, {
+      markupPercent: chargeType.markupPercent === null ? null : Number(chargeType.markupPercent),
+      fixedPrice: chargeType.fixedPrice === null ? null : Number(chargeType.fixedPrice),
+    });
+    parsed.data.billingType = price.billingType;
+    parsed.data.markupAmount = price.markup;
+  }
   const attribution = await resolveAttribution({ ...parsed.data, isFinance: hasPermission(user.grant, "invoices.manage") });
   if ("error" in attribution) return attribution;
 
@@ -162,6 +176,7 @@ export async function createExpenseAction(
         paymentMethod: status === "PAID" ? source.paymentMethod : null,
         receiptUrl: receipt?.url ?? null,
         receiptName: receipt?.fileName ?? null,
+        chargeTypeId: chargeType?.id ?? null,
       },
       include: { job: true },
     });

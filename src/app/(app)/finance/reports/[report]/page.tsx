@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/ui";
 import ReportView from "@/components/ReportView";
 import ReportToolbar from "@/components/ReportToolbar";
-import { fieldClass } from "@/components/ActionForm";
+import { fieldClass } from "@/components/field-class";
 import { buildReport, defaultPeriod, isReportKey, REPORTS } from "@/lib/finance-reports";
 import { endOfDay, isoDate, parseDay } from "@/lib/finance";
 import { canSeeReport, financeViewer } from "@/lib/finance-access";

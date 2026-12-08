@@ -15,7 +15,8 @@ import NoteForm from "../NoteForm";
 import FollowUpForm from "../FollowUpForm";
 import { updateClientAction, toggleFollowUpAction } from "../actions";
 import { addContactAction, reactivateClientAction, removeContactAction, suspendClientAction, verifyClientAction } from "../check-actions";
-import ActionForm, { fieldClass } from "@/components/ActionForm";
+import ActionForm from "@/components/ActionForm";
+import { fieldClass } from "@/components/field-class";
 import SimpleActionButton from "@/components/SimpleActionButton";
 import { hasPermission } from "@/lib/permission-catalog";
 

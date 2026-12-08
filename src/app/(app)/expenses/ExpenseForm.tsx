@@ -44,6 +44,7 @@ export default function ExpenseForm({
   moneyAccounts = [],
   allowReceipt = false,
   approvalThreshold = 500,
+  charge,
 }: {
   action: ExpenseFormAction;
   vendors: { id: string; name: string }[];
@@ -76,6 +77,8 @@ export default function ExpenseForm({
   moneyAccounts?: { id: string; name: string }[];
   allowReceipt?: boolean;
   approvalThreshold?: number;
+  /** A catalog charge: its markup / fixed price is worked out on save if the fee is left empty. */
+  charge?: { id: string; markupPercent: number | null; fixedPrice: number | null };
 }) {
   const [state, formAction, pending] = useActionState(action, { error: null });
   const [billingType, setBillingType] = useState(defaultValues?.billingType ?? "");
@@ -87,6 +90,7 @@ export default function ExpenseForm({
 
   return (
     <form action={formAction} className="flex flex-col gap-4 max-w-lg">
+      {charge && <input type="hidden" name="chargeTypeId" value={charge.id} />}
       <div className="flex flex-col gap-1">
         <label htmlFor="description" className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
           Description
@@ -238,7 +242,18 @@ export default function ExpenseForm({
           {billingType === "BILLABLE_WITH_MARKUP" && (
             <div className="flex flex-col gap-1">
               <label htmlFor="markupAmount" className="text-xs font-medium text-zinc-600 dark:text-zinc-400">Handling / service fee</label>
-              <input id="markupAmount" name="markupAmount" type="number" min="0" step="0.01" required readOnly={lockBilling} defaultValue={defaultValues?.markupAmount ?? ""} className="rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500" />
+              <input
+                id="markupAmount"
+                name="markupAmount"
+                type="number"
+                min="0"
+                step="0.01"
+                required={!charge}
+                readOnly={lockBilling}
+                defaultValue={defaultValues?.markupAmount ?? ""}
+                placeholder={charge ? (charge.fixedPrice ? `auto: up to ${charge.fixedPrice.toFixed(2)}` : charge.markupPercent ? `auto: ${charge.markupPercent}% of the cost` : "") : undefined}
+                className="rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500"
+              />
             </div>
           )}
         </div>

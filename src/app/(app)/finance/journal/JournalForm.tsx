@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
-import { fieldClass } from "@/components/ActionForm";
+import { fieldClass } from "@/components/field-class";
 
 type Line = { accountId: string; debit: string; credit: string };
 const blank = (): Line => ({ accountId: "", debit: "", credit: "" });

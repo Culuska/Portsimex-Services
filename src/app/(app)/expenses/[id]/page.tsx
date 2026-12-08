@@ -9,7 +9,7 @@ import { PageHeader, Card, Badge } from "@/components/ui";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { activeMoneyAccounts, PAYMENT_METHOD_LABELS } from "@/lib/finance";
 import { getSettings } from "@/lib/settings";
-import { fieldClass } from "@/components/ActionForm";
+import { fieldClass } from "@/components/field-class";
 import ExpenseForm from "../ExpenseForm";
 import RejectExpenseForm from "../RejectExpenseForm";
 import {

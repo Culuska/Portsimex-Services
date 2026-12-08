@@ -24,6 +24,10 @@ import { caseStatusLabel, deriveCaseStatus } from "@/lib/case-status";
 import { expiryState } from "@/lib/reminder-rules";
 import SubmissionsCard from "./SubmissionsCard";
 import { HandoverCard } from "./HandoverCard";
+import { HandlingCard } from "./HandlingCard";
+import { chargeCatalog } from "@/lib/charges";
+import { CHARGE_GROUP_LABELS, chargeGroupsFor, type ChargeGroup } from "@/lib/charge-rules";
+import { chargesLocked, chargesLockedMessage } from "@/lib/handover-rules";
 import { canInvoice, canReopen, type FinanceStatus } from "@/lib/handover-rules";
 import { unbilledServiceCharges } from "@/lib/handover";
 import { unwaiveDocumentAction, waiveDocumentAction } from "../case-actions";
@@ -32,7 +36,8 @@ import FoldOpener from "@/components/FoldOpener";
 import { JourneyPanel, RecordChain } from "@/components/Journey";
 import { jobJourney } from "@/lib/journey";
 import SimpleActionButton from "@/components/SimpleActionButton";
-import ActionForm, { fieldClass } from "@/components/ActionForm";
+import ActionForm from "@/components/ActionForm";
+import { fieldClass } from "@/components/field-class";
 import {
   addDocumentAction,
   addTaskAction,
@@ -106,6 +111,8 @@ export default async function JobPage({ params, searchParams }: { params: Promis
   const isFinance = hasPermission(me.grant, "invoices.manage");
   const financeStatus = job.financeStatus as FinanceStatus;
   const pendingServiceCharges = canInvoice(financeStatus) ? await unbilledServiceCharges(job.id) : null;
+  const costsLocked = chargesLocked(financeStatus) && !isFinance;
+  const catalog = job.status !== "CLOSED" && job.status !== "CANCELLED" && !costsLocked ? await chargeCatalog() : [];
   const fin = financialsOf(job);
   const details = detailsOf(job.details);
   const fields = jobFields(job.service.code, parseFields(job.service.fields), details);
@@ -408,6 +415,8 @@ export default async function JobPage({ params, searchParams }: { params: Promis
             </ol>
           </Card>
 
+          {freightKind && freightMode && <HandlingCard jobId={job.id} mode={freightMode} canEdit={canWork || (job.status === "COMPLETED" && !costsLocked && hasPermission(me.grant, "jobs.manage"))} />}
+
           {/* Documents */}
           <Fold
             id="documents"
@@ -563,9 +572,29 @@ export default async function JobPage({ params, searchParams }: { params: Promis
             title="Costs"
             status={costRows.length === 0 ? "None yet" : `${formatCurrency(fin.costs)} · ${costRows.length} cost${costRows.length === 1 ? "" : "s"}`}
           >
-            {job.status !== "CLOSED" && job.status !== "CANCELLED" && (
+            {costsLocked && job.status !== "CLOSED" && <p className="mb-3 rounded-md bg-zinc-50 px-3 py-2 text-sm text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400">🔒 {chargesLockedMessage(financeStatus)}</p>}
+            {catalog.length > 0 && (
+              <div className="mb-4 flex flex-col gap-2">
+                <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">Add a charge</p>
+                {chargeGroupsFor(freightMode, !!freightKind).map((g: ChargeGroup) => {
+                  const items = catalog.filter((c) => c.group === g);
+                  if (items.length === 0) return null;
+                  return (
+                    <div key={g} className="flex flex-wrap items-center gap-1.5">
+                      <span className="w-40 shrink-0 text-xs text-zinc-500">{CHARGE_GROUP_LABELS[g]}</span>
+                      {items.map((c) => (
+                        <Link key={c.id} href={`/expenses/new?jobId=${job.id}&charge=${c.id}`} className={btnSmall}>
+                          + {c.name}
+                        </Link>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {job.status !== "CLOSED" && job.status !== "CANCELLED" && !costsLocked && (
               <div className="mb-3">
-                <Link href={`/expenses/new?jobId=${job.id}`} className={btnPrimary}>Record a cost</Link>
+                <Link href={`/expenses/new?jobId=${job.id}`} className={btnPrimary}>Record another cost</Link>
               </div>
             )}
             {costRows.length === 0 ? (

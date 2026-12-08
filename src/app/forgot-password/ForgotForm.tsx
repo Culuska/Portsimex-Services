@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import { requestPasswordResetAction } from "@/lib/password-actions";
-import { fieldClass } from "@/components/ActionForm";
+import { fieldClass } from "@/components/field-class";
 
 export default function ForgotForm({ emailOn }: { emailOn: boolean }) {
   const [state, formAction, pending] = useActionState(requestPasswordResetAction, { error: null });

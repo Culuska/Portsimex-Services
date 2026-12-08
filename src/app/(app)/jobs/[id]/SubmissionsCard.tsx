@@ -2,7 +2,8 @@ import Link from "next/link";
 import { formatDate } from "@/lib/format";
 import { allowedSubmissionMoves, isSubmissionOpen, SUBMISSION_STATUS_LABELS, type SubmissionStatus } from "@/lib/submission-rules";
 import { Card } from "@/components/ui";
-import ActionForm, { fieldClass } from "@/components/ActionForm";
+import ActionForm from "@/components/ActionForm";
+import { fieldClass } from "@/components/field-class";
 import { recordFollowUpAction, recordSubmissionAction, updateSubmissionStatusAction } from "../case-actions";
 
 type Submission = {

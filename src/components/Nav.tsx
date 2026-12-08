@@ -61,6 +61,7 @@ const GROUPS: { key: string; label: string; links: NavLink[] }[] = [
       { href: "/users", label: "Users & roles", anyOf: ["users.manage"] },
       { href: "/settings", label: "Company settings", anyOf: ["settings.manage"] },
       { href: "/services", label: "Services & procedures", anyOf: ["catalog.manage"] },
+      { href: "/charges", label: "Charges & prices", anyOf: ["catalog.manage"] },
       { href: "/agencies", label: "Government offices", anyOf: ["agencies.manage"] },
       { href: "/audit", label: "History log", anyOf: ["audit.view"] },
     ],

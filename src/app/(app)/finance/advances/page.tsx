@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
-import ActionForm, { fieldClass } from "@/components/ActionForm";
+import ActionForm from "@/components/ActionForm";
+import { fieldClass } from "@/components/field-class";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { activeMoneyAccounts, balanceOfAdvance, PAYMENT_METHOD_LABELS, PAYMENT_METHODS } from "@/lib/finance";
 import { financeViewer } from "@/lib/finance-access";

@@ -14,7 +14,8 @@ import { JourneyBar, JourneyPanel, RecordChain } from "@/components/Journey";
 import { jobJourney, requestJourney } from "@/lib/journey";
 import { jobJourneySelect, journeyFactsOf } from "@/lib/jobs";
 import SimpleActionButton from "@/components/SimpleActionButton";
-import ActionForm, { fieldClass } from "@/components/ActionForm";
+import ActionForm from "@/components/ActionForm";
+import { fieldClass } from "@/components/field-class";
 import { addRequestLineAction, moveServiceRequestAction, openJobForLineAction } from "../actions";
 
 const MOVE_LABELS: Record<string, string> = {
