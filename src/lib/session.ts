@@ -52,7 +52,8 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
       user.role,
       p ? { permissions: p.permissions, jobCategories: p.jobCategories, assignedJobsOnly: p.assignedJobsOnly, approvalLimit: p.approvalLimit === null ? null : Number(p.approvalLimit) } : null,
     ),
-    profileName: user.role === "ADMIN" ? "Super Admin" : user.role === "SUPERVISOR" ? "Supervisor" : (p?.name ?? (user.role === "STAFF" ? "Staff" : null)),
+    // A typed job title wins; otherwise the role / access profile name.
+    profileName: user.jobTitle?.trim() || (user.role === "ADMIN" ? "Super Admin" : user.role === "SUPERVISOR" ? "Supervisor" : (p?.name ?? (user.role === "STAFF" ? "Staff" : null))),
     mustChangePassword: user.mustChangePassword,
     mfaEnabled: !!user.mfaEnabledAt,
   };

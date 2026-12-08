@@ -212,6 +212,7 @@ enum NotificationType {
   TASK_OVERDUE
   JOB_OVERDUE
   SECURITY_ALERT
+  APPROVAL_NEEDED
 }
 
 // A submission to a ministry / government office / immigration office.
@@ -312,6 +313,9 @@ model User {
   email        String   @unique
   passwordHash String
   role         Role     @default(STAFF)
+  // Free-text title shown after sign-in (e.g. "Operations Manager").
+  // Permissions still come from the access profile below.
+  jobTitle     String?
   // Deactivating (rather than deleting) revokes login while preserving
   // every record they've authored/approved -- a hard delete is only
   // possible when the account has no linked activity at all (see
@@ -377,6 +381,13 @@ model User {
   jobFollowUps            JobFollowUp[]
   createdAuthTokens       AuthToken[]      @relation("AuthTokenCreatedBy")
 
+  verifiedClients         Client[]          @relation("ClientVerifiedBy")
+  invoiceApprovalRequests Invoice[]         @relation("InvoiceApprovalRequestedBy")
+  approvedInvoices        Invoice[]         @relation("InvoiceApprovedBy")
+  submittedHandovers      FinanceHandover[] @relation("HandoverSubmittedBy")
+  reviewedHandovers       FinanceHandover[] @relation("HandoverReviewedBy")
+  returnedHandovers       FinanceHandover[] @relation("HandoverReturnedTo")
+
   @@map("users")
 }
 
@@ -424,7 +435,40 @@ model Client {
   // VENDOR-role users representing this company in the ministry clearance module.
   vendorUsers User[]
 
+  // Verification: a new customer is PENDING until a manager checks their
+  // registration; SUSPENDED blocks new work.
+  status             ClientStatus @default(ACTIVE)
+  statusReason       String?
+  registrationNumber String?
+  verifiedAt         DateTime?
+  verifiedBy         User?        @relation("ClientVerifiedBy", fields: [verifiedById], references: [id])
+  verifiedById       String?
+
+  contacts ClientContact[]
+
   @@map("clients")
+}
+
+enum ClientStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+}
+
+model ClientContact {
+  id        String   @id @default(cuid())
+  name      String
+  position  String?
+  phone     String?
+  email     String?
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientId String
+
+  @@index([clientId])
+  @@map("client_contacts")
 }
 
 model ClientServiceRate {
@@ -480,6 +524,8 @@ model Vendor {
   expenses         Expense[]
   purchaseRequests PurchaseRequest[]
   supplierBills    SupplierBill[]
+  chargeTypes      ChargeType[]
+  handlingRecords  HandlingRecord[]
 
   @@map("vendors")
 }
@@ -568,6 +614,15 @@ model Invoice {
   payments           Payment[]
   ledgerTransactions LedgerTransaction[]
   overpaymentCredits ClientAdvance[]     @relation("AdvanceFromInvoice")
+
+  // Approval for big invoices: requested while DRAFT, approved by a
+  // different manager before the invoice can be issued.
+  approvalRequestedAt   DateTime?
+  approvalRequestedBy   User?     @relation("InvoiceApprovalRequestedBy", fields: [approvalRequestedById], references: [id])
+  approvalRequestedById String?
+  approvedAt            DateTime?
+  approvedBy            User?     @relation("InvoiceApprovedBy", fields: [approvedById], references: [id])
+  approvedById          String?
 
   // Speeds up "this client's open/unbilled invoices" lookups as the table
   // grows, instead of a sequential scan filtered by status in app code.
@@ -697,9 +752,87 @@ model Expense {
   ledgerTransactions LedgerTransaction[]
   invoiceItem        InvoiceItem?        @relation("InvoiceItemSourceExpense")
 
+  // Set when the expense is a catalog charge (airport, seaport, freight ...).
+  chargeType   ChargeType? @relation(fields: [chargeTypeId], references: [id])
+  chargeTypeId String?
+
   @@index([jobId])
   @@index([supplierBillId])
+  @@index([chargeTypeId])
   @@map("expenses")
+}
+
+enum ChargeGroup {
+  AIRPORT
+  SEAPORT
+  FREIGHT
+  TRANSPORT
+  CUSTOMS
+  DOCUMENTATION
+  OTHER
+}
+
+// A standard charge (e.g. ARIMAS airport handling): who usually provides it
+// and how it is priced to the customer (fixed price, or cost plus markup).
+model ChargeType {
+  id            String      @id @default(cuid())
+  code          String      @unique
+  name          String
+  group         ChargeGroup
+  vendor        Vendor?     @relation(fields: [vendorId], references: [id])
+  vendorId      String?
+  markupPercent Decimal?    @db.Decimal(7, 2)
+  fixedPrice    Decimal?    @db.Decimal(12, 2)
+  active        Boolean     @default(true)
+  sortOrder     Int         @default(0)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  expenses Expense[]
+
+  @@map("charge_types")
+}
+
+enum HandlingKind {
+  AIRPORT
+  SEAPORT
+}
+
+enum ReleaseStatus {
+  AWAITING_ARRIVAL
+  ARRIVED
+  CHARGES_PAID
+  RELEASED
+  ON_HOLD
+}
+
+// Airport (ARIMAS) or seaport (ALPERAK) handling for one job.
+model HandlingRecord {
+  id               String        @id @default(cuid())
+  kind             HandlingKind
+  reference        String?
+  transportDocNo   String?
+  carrier          String?
+  vesselOrFlight   String?
+  containerNumbers String?
+  containerType    String?
+  packages         Int?
+  weightKg         Decimal?      @db.Decimal(12, 2)
+  cargoDescription String?
+  arrivalDate      DateTime?
+  releaseStatus    ReleaseStatus @default(AWAITING_ARRIVAL)
+  releasedAt       DateTime?
+  notes            String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  job      Job     @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  jobId    String
+  vendor   Vendor? @relation(fields: [vendorId], references: [id])
+  vendorId String?
+
+  @@unique([jobId, kind])
+  @@map("handling_records")
 }
 
 // Chart of accounts. The system accounts (Cash, Accounts Receivable,
@@ -1170,10 +1303,77 @@ model Job {
   invoiceItems InvoiceItem[]
   advances     ClientAdvance[]
 
+  // Operations -> Finance handover.
+  financeStatus    FinanceStatus     @default(NOT_SUBMITTED)
+  financeHandovers FinanceHandover[]
+  handling         HandlingRecord[]
+
   @@index([clientId, status])
   @@index([serviceId, status])
   @@index([status, dueDate])
   @@map("jobs")
+}
+
+enum FinanceStatus {
+  NOT_SUBMITTED
+  PENDING_REVIEW
+  UNDER_REVIEW
+  RETURNED
+  ACCEPTED
+  AMENDMENT_REQUESTED
+  FINANCIALLY_CLOSED
+}
+
+enum HandoverKind {
+  SUBMISSION
+  AMENDMENT
+}
+
+enum HandoverOutcome {
+  PENDING
+  ACCEPTED
+  RETURNED
+  AMENDMENT_APPROVED
+  AMENDMENT_DECLINED
+}
+
+// One round of Operations sending a job to Finance (or asking to change
+// charges after acceptance) and Finance's answer. Rounds are never edited
+// after the answer, so the history stays complete.
+model FinanceHandover {
+  id                      String          @id @default(cuid())
+  round                   Int
+  kind                    HandoverKind    @default(SUBMISSION)
+  submittedAt             DateTime        @default(now())
+  submittedBy             User?           @relation("HandoverSubmittedBy", fields: [submittedById], references: [id])
+  submittedById           String?
+  note                    String?
+  // Checklist items Operations confirmed, as text.
+  confirmations           Json            @default("[]")
+  // Portsimex service fees to bill: [{ description, amount }].
+  serviceCharges          Json            @default("[]")
+  billingTotal            Decimal         @default(0) @db.Decimal(12, 2)
+  costTotal               Decimal         @default(0) @db.Decimal(12, 2)
+  outcome                 HandoverOutcome @default(PENDING)
+  reviewStartedAt         DateTime?
+  reviewedAt              DateTime?
+  reviewedBy              User?           @relation("HandoverReviewedBy", fields: [reviewedById], references: [id])
+  reviewedById            String?
+  reviewNote              String?
+  returnReason            String?
+  requiredCorrections     String?
+  correctionDeadline      DateTime?
+  returnedTo              User?           @relation("HandoverReturnedTo", fields: [returnedToId], references: [id])
+  returnedToId            String?
+  // The invoice that billed this round's service charges (billed once).
+  serviceChargesInvoiceId String?
+
+  job   Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  jobId String
+
+  @@unique([jobId, round])
+  @@index([outcome, submittedAt])
+  @@map("finance_handovers")
 }
 
 model JobStage {
@@ -1550,6 +1750,8 @@ model AppSettings {
   sessionHours                  Int      @default(12)
   // Managers (users who can approve or move money) must turn on two-factor login.
   requireMfaForManagers         Boolean  @default(false)
+  // Invoices above this total need a second manager's approval before issue.
+  invoiceApprovalThreshold      Decimal? @db.Decimal(12, 2)
   updatedAt                     DateTime @updatedAt
 
   @@map("app_settings")

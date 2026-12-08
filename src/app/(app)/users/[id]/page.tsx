@@ -61,6 +61,7 @@ export default async function UserDetailPage({
             submitLabel="Save changes"
             defaultValues={{
               name: user.name,
+              jobTitle: user.jobTitle,
               email: user.email,
               role: user.role,
               accessProfileId: user.accessProfileId,

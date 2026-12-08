@@ -48,6 +48,7 @@ export default function UserForm({
   canGrantSuperAdmin: boolean;
   defaultValues?: {
     name: string;
+    jobTitle: string | null;
     email: string;
     role: string;
     accessProfileId: string | null;
@@ -82,6 +83,20 @@ export default function UserForm({
           defaultValue={defaultValues?.name}
           className="rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500"
         />
+      </div>
+      <div className="flex flex-col gap-1">
+        <label htmlFor="jobTitle" className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+          Job title <span className="font-normal text-zinc-400">(optional)</span>
+        </label>
+        <input
+          id="jobTitle"
+          name="jobTitle"
+          maxLength={80}
+          placeholder="e.g. Operations Manager, Finance Officer, Project Manager"
+          defaultValue={defaultValues?.jobTitle ?? ""}
+          className="rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500"
+        />
+        <p className="text-xs text-zinc-500">Type any title. It shows next to their name after sign-in. What they can do still comes from the access role below.</p>
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor="email" className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
@@ -141,7 +156,7 @@ export default function UserForm({
       {role === "STAFF" && (
         <div className="flex flex-col gap-1">
           <label htmlFor="accessProfileId" className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
-            Job-title role
+            Access role
           </label>
           <select
             id="accessProfileId"

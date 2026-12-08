@@ -41,6 +41,7 @@ export default async function UsersPage() {
                   <Link href={`/users/${u.id}`} className="font-medium text-zinc-900 hover:underline dark:text-zinc-50">
                     {u.name}
                   </Link>
+                  {u.jobTitle && <p className="text-xs font-medium text-brand-700 dark:text-brand-300">{u.jobTitle}</p>}
                   <p className="text-xs text-zinc-500">
                     {u.email}
                     {u.emailVerifiedAt ? " · confirmed" : ""}

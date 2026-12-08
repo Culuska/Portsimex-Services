@@ -13,6 +13,7 @@ import { audit } from "@/lib/audit";
 
 const userSchema = z.object({
   name: z.string().trim().min(1, "Name is required"),
+  jobTitle: z.string().trim().max(80, "Keep the job title under 80 characters"),
   email: z.string().trim().email("Valid email is required"),
   password: z.string(),
   role: z.enum(ROLES),
@@ -51,6 +52,7 @@ function escalationError(me: CurrentUser, targetRole: string, currentRole?: stri
 function parse(formData: FormData) {
   return userSchema.safeParse({
     name: formData.get("name"),
+    jobTitle: formData.get("jobTitle") ?? "",
     email: formData.get("email"),
     password: formData.get("password") ?? "",
     role: formData.get("role"),
@@ -62,8 +64,9 @@ function parse(formData: FormData) {
   });
 }
 
-const describe = (u: { name: string; email: string; role: string; accessProfileId: string | null; active?: boolean }) => ({
+const describe = (u: { name: string; jobTitle?: string | null; email: string; role: string; accessProfileId: string | null; active?: boolean }) => ({
   name: u.name,
+  jobTitle: u.jobTitle ?? null,
   email: u.email,
   role: u.role,
   accessProfileId: u.accessProfileId,
@@ -85,6 +88,7 @@ export async function createUserAction(_prevState: { error: string | null }, for
     const created = await tx.user.create({
       data: {
         name: d.name,
+        jobTitle: d.jobTitle || null,
         email: d.email.toLowerCase(),
         passwordHash: await bcrypt.hash(d.password, 12),
         role: d.role,
@@ -129,6 +133,7 @@ export async function updateUserAction(id: string, _prevState: { error: string |
       where: { id },
       data: {
         name: d.name,
+        jobTitle: d.jobTitle || null,
         email: d.email.toLowerCase(),
         role: d.role,
         accessProfileId: d.role === "STAFF" ? d.accessProfileId || null : null,
