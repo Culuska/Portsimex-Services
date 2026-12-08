@@ -23,6 +23,8 @@ import {
 import { parseFields, parseTasks } from "@/lib/service-templates";
 import { appendNote, exemptionEvidenceBlocker, exemptionProcedure, isExemptionService, jobExemptionRoute, linkedExemptionNumber, parseRoute, routeLabel, canHaveLinkedExemption } from "@/lib/exemption-procedure";
 import { createJob } from "@/lib/jobs";
+import { canInvoice, canReopen, FINANCE_STATUS_LABEL, type FinanceStatus } from "@/lib/handover-rules";
+import { unbilledServiceCharges } from "@/lib/handover";
 import { redirect } from "next/navigation";
 import type { DocumentTemplate } from "@/lib/service-templates";
 import { FREIGHT_MODES, freightKindOf, freightProcedure, isFreightMode, jobFields, jobFreightMode, procedureLabel } from "@/lib/freight-procedures";
@@ -57,10 +59,12 @@ const MOVE_TARGET = {
   CLOSE: "CLOSED",
   REOPEN: "IN_PROGRESS",
 } as const;
-const MANAGER_MOVES: Move[] = ["CLOSE", "REOPEN"];
+// Closing is Finance's step (after the job is accepted, billed and paid);
+// reopening a completed job is a manager's.
+const MANAGER_MOVES: Move[] = ["REOPEN"];
 
 export async function moveJobAction(jobId: string, move: Move): Promise<State> {
-  const user = await requireJobAccess(jobId, "jobs.manage");
+  const user = await requireJobAccess(jobId, move === "CLOSE" ? "invoices.manage" : "jobs.manage");
   if (MANAGER_MOVES.includes(move) && !hasPermission(user.grant, "jobs.supervise")) return { error: "Only a manager can do that." };
   const job = await prisma.job.findUniqueOrThrow({
     where: { id: jobId },
@@ -83,7 +87,12 @@ export async function moveJobAction(jobId: string, move: Move): Promise<State> {
     });
     if (blockers.length > 0) return { error: `Can't complete yet: ${blockers.join(" ")}` };
   }
+  const financeStatus = job.financeStatus as FinanceStatus;
+  if (move === "REOPEN" && !canReopen(financeStatus)) {
+    return { error: `Finance holds this job (${FINANCE_STATUS_LABEL[financeStatus].toLowerCase()}). Ask Finance to return it before reopening.` };
+  }
   if (move === "CLOSE") {
+    if (financeStatus !== "ACCEPTED") return { error: "Finance must accept the job's charges before it can be closed." };
     const f = financialsOf(job);
     const blockers = closureBlockers({
       status: job.status,
@@ -103,6 +112,7 @@ export async function moveJobAction(jobId: string, move: Move): Promise<State> {
         status: to,
         completedAt: move === "COMPLETE" ? now : move === "REOPEN" ? null : undefined,
         closedAt: move === "CLOSE" ? now : undefined,
+        ...(move === "CLOSE" ? { financeStatus: "FINANCIALLY_CLOSED" as const } : {}),
       },
     });
     await audit(tx, user, {
@@ -517,6 +527,11 @@ export async function invoiceJobAction(jobId: string, _prev: State, formData: Fo
     },
   });
   if (job.status === "CANCELLED" || job.status === "CLOSED") return { error: `The job is ${job.status.toLowerCase()}.` };
+  if (!canInvoice(job.financeStatus as FinanceStatus)) {
+    return { error: `Finance must accept this job before it is invoiced (now: ${FINANCE_STATUS_LABEL[job.financeStatus as FinanceStatus].toLowerCase()}).` };
+  }
+  // Service charges Operations proposed and Finance accepted are billed once.
+  const service = await unbilledServiceCharges(jobId);
 
   const chosen = job.expenses.filter((e) => d.expenseIds.includes(e.id));
   if (chosen.length !== d.expenseIds.length) return { error: "One of the selected costs doesn't belong to this job." };
@@ -540,6 +555,9 @@ export async function invoiceJobAction(jobId: string, _prev: State, formData: Fo
       lines.push({ description: `Handling / service fee -- ${e.description}`, quantity: 1, unitPrice: e.markupAmount, job: { connect: { id: job.id } } });
     }
   }
+  for (const c of service?.charges ?? []) {
+    lines.push({ description: `${c.description} (${job.jobNumber})`, quantity: 1, unitPrice: c.amount, job: { connect: { id: job.id } } });
+  }
   if (d.feeAmount !== "") {
     lines.push({
       description: d.feeDescription || `${job.service.name} -- service fee (${job.jobNumber})`,
@@ -549,6 +567,7 @@ export async function invoiceJobAction(jobId: string, _prev: State, formData: Fo
     });
   }
   if (lines.length === 0) return { error: "Choose costs to re-charge and/or enter a service fee." };
+  const serviceHandoverId = service?.handoverId ?? null;
 
   let draftInvoiceId: string | null = null;
   if (d.target !== "new") {
@@ -578,6 +597,7 @@ export async function invoiceJobAction(jobId: string, _prev: State, formData: Fo
         },
       });
     }
+    if (serviceHandoverId) await tx.financeHandover.update({ where: { id: serviceHandoverId }, data: { serviceChargesInvoiceId: inv.id } });
     const total = lines.reduce((s, l) => s + Number(l.quantity ?? 1) * Number(l.unitPrice), 0);
     await audit(tx, user, {
       action: "JOB_INVOICED",

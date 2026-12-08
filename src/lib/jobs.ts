@@ -182,6 +182,7 @@ export async function attributableJobs(db: Tx | typeof import("@/lib/prisma").pr
 export const jobJourneySelect = {
   id: true,
   status: true,
+  financeStatus: true,
   stages: { select: { id: true, name: true, position: true, status: true, requiresDocuments: true } },
   documents: { select: { name: true, required: true, isOutput: true, received: true, waived: true } },
   ...jobFinanceSelect,
@@ -205,5 +206,6 @@ export function journeyFactsOf(job: JourneyShape): JobFacts {
     unbilled: Math.round((fin.unbilledBillableCosts + fin.unbilledMarkup) * 100) / 100,
     paid: fin.paid,
     outstanding: fin.outstanding,
+    financeStatus: job.financeStatus,
   };
 }

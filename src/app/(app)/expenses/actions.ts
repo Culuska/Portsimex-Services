@@ -16,6 +16,7 @@ import { audit } from "@/lib/audit";
 import { isExpenseBilled, type InvoiceStatus } from "@/lib/job-finance";
 import { syncBillStatus } from "@/lib/finance";
 import { businessDate } from "@/lib/finance-rules";
+import { chargesLocked, chargesLockedMessage, type FinanceStatus } from "@/lib/handover-rules";
 
 const billingTypes = ["NON_BILLABLE", "BILLABLE", "BILLABLE_WITH_MARKUP"] as const;
 
@@ -26,6 +27,8 @@ async function resolveAttribution(input: {
   jobId: string;
   billingType: (typeof billingTypes)[number];
   markupAmount: number | "";
+  /** Finance may still add costs to a job it holds; Operations may not. */
+  isFinance: boolean;
 }): Promise<{ error: string } | { jobId: string | null; clientId: string | null; markupAmount: number }> {
   if (input.billingType !== "NON_BILLABLE" && !input.jobId) {
     return { error: "Choose the job this cost is re-charged on -- that's the client who will be invoiced." };
@@ -35,6 +38,7 @@ async function resolveAttribution(input: {
     const job = await prisma.job.findUnique({ where: { id: input.jobId } });
     if (!job) return { error: "Job not found." };
     if (job.status === "CLOSED" || job.status === "CANCELLED") return { error: `${job.jobNumber} is ${job.status.toLowerCase()} -- costs can't be added to it.` };
+    if (!input.isFinance && chargesLocked(job.financeStatus as FinanceStatus)) return { error: `${job.jobNumber}: ${chargesLockedMessage(job.financeStatus as FinanceStatus)}` };
     clientId = job.clientId;
   }
   const markup = input.markupAmount === "" ? 0 : input.markupAmount;
@@ -109,7 +113,7 @@ export async function createExpenseAction(
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Invalid input" };
   }
-  const attribution = await resolveAttribution(parsed.data);
+  const attribution = await resolveAttribution({ ...parsed.data, isFinance: hasPermission(user.grant, "invoices.manage") });
   if ("error" in attribution) return attribution;
 
   const settings = await getSettings();
@@ -215,9 +219,15 @@ export async function updateExpenseAction(
   // Billing type is fixed once accrued (it decided the ledger account); job
   // and markup are fixed once the cost is on a live invoice.
   const billed = isExpenseBilled((existing.invoiceItem?.invoice.status as InvoiceStatus | undefined) ?? null);
+  const isFinance = hasPermission(user.grant, "invoices.manage");
+  // A cost on a job Finance holds can't be changed or moved off it by Operations.
+  if (existing.jobId && !isFinance) {
+    const from = await prisma.job.findUnique({ where: { id: existing.jobId }, select: { jobNumber: true, financeStatus: true } });
+    if (from && chargesLocked(from.financeStatus as FinanceStatus)) return { error: `${from.jobNumber}: ${chargesLockedMessage(from.financeStatus as FinanceStatus)}` };
+  }
   const attribution = billed
     ? { jobId: existing.jobId, clientId: existing.clientId, markupAmount: Number(existing.markupAmount) }
-    : await resolveAttribution({ jobId: parsed.data.jobId, billingType: existing.billingType, markupAmount: parsed.data.markupAmount });
+    : await resolveAttribution({ jobId: parsed.data.jobId, billingType: existing.billingType, markupAmount: parsed.data.markupAmount, isFinance });
   if ("error" in attribution) return attribution;
 
   // Once an expense has left PENDING (queued for approval or already

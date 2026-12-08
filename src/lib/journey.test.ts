@@ -29,7 +29,7 @@ describe("job journey", () => {
 
   it("marks earlier steps done and the current one current", () => {
     const j = jobJourney(job({ status: "COMPLETED", invoiced: 500, outstanding: 200, paid: 300 }));
-    expect(j.steps.map((s) => s.state)).toEqual(["done", "done", "done", "done", "current", "pending"]);
+    expect(j.steps.map((s) => s.state)).toEqual(["done", "done", "done", "done", "done", "current", "pending"]);
     expect(j.current).toBe("payment");
     expect(j.steps.find((s) => s.key === "payment")?.detail).toBe("$200.00 due");
   });
@@ -38,8 +38,21 @@ describe("job journey", () => {
     expect(jobJourney(job({ status: "CLOSED", invoiced: 1 })).steps.every((s) => s.state === "done")).toBe(true);
     const c = jobJourney(job({ status: "CANCELLED" }));
     expect(c.cancelled).toBe(true);
-    expect(c.steps.filter((s) => s.state === "skipped")).toHaveLength(4);
+    expect(c.steps.filter((s) => s.state === "skipped")).toHaveLength(5);
     expect(c.next).toBeNull();
+  });
+
+  it("a completed job waits for Finance before billing", () => {
+    const sent = job({ status: "COMPLETED", financeStatus: "NOT_SUBMITTED" });
+    expect(jobStep(sent)).toBe("finance");
+    expect(jobNextAction(sent)?.label).toBe("Send to Finance");
+    expect(jobNextAction(job({ status: "COMPLETED", financeStatus: "UNDER_REVIEW" }))?.who).toBe("Finance");
+    expect(jobNextAction(job({ status: "COMPLETED", financeStatus: "RETURNED" }))?.who).toBe("Operations");
+    expect(jobStep(job({ status: "COMPLETED", financeStatus: "ACCEPTED" }))).toBe("billing");
+    const j = jobJourney(job({ status: "COMPLETED", financeStatus: "PENDING_REVIEW" }));
+    expect(j.current).toBe("finance");
+    expect(j.steps.find((s) => s.key === "finance")?.detail).toBe("Waiting for Finance");
+    expect(readyToClose(job({ status: "COMPLETED", financeStatus: "UNDER_REVIEW", invoiced: 10 }))).toBe(false);
   });
 
   it("suggests the next action in the order the work happens", () => {

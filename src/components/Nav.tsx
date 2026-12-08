@@ -35,6 +35,7 @@ const GROUPS: { key: string; label: string; links: NavLink[] }[] = [
     key: "finance",
     label: "Finance",
     links: [
+      { href: "/finance/handover", label: "Jobs from Operations", anyOf: ["invoices.manage", "finance.view"] },
       { href: "/finance", label: "Finance Overview", anyOf: ["finance.view"] },
       { href: "/invoices", label: "Invoices", anyOf: ["invoices.view"] },
       { href: "/finance/advances", label: "Client Advances", anyOf: ["finance.view", "payments.record"] },

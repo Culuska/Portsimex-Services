@@ -23,6 +23,9 @@ import { activeAgencies } from "@/lib/agencies";
 import { caseStatusLabel, deriveCaseStatus } from "@/lib/case-status";
 import { expiryState } from "@/lib/reminder-rules";
 import SubmissionsCard from "./SubmissionsCard";
+import { HandoverCard } from "./HandoverCard";
+import { canInvoice, canReopen, type FinanceStatus } from "@/lib/handover-rules";
+import { unbilledServiceCharges } from "@/lib/handover";
 import { unwaiveDocumentAction, waiveDocumentAction } from "../case-actions";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { JourneyPanel, RecordChain } from "@/components/Journey";
@@ -98,6 +101,9 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
     : null;
 
   const isManager = hasPermission(me.grant, "jobs.supervise");
+  const isFinance = hasPermission(me.grant, "invoices.manage");
+  const financeStatus = job.financeStatus as FinanceStatus;
+  const pendingServiceCharges = canInvoice(financeStatus) ? await unbilledServiceCharges(job.id) : null;
   const fin = financialsOf(job);
   const details = detailsOf(job.details);
   const fields = jobFields(job.service.code, parseFields(job.service.fields), details);
@@ -126,13 +132,14 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
     ? completionBlockers({ status: job.status, stages: job.stages, docs: job.documents, reconcile: job.service.reconcileQuantities, details })
     : [];
   const toClose =
-    job.status === "COMPLETED"
+    job.status === "COMPLETED" && financeStatus === "ACCEPTED"
       ? closureBlockers({ status: job.status, unbilledBillableCosts: fin.unbilledBillableCosts, invoicedTotal: fin.invoiced, outstanding: fin.outstanding, draftInvoiceLines: fin.draftLines })
       : [];
   const unbilled = costRows.filter(
     (e) => e.billingType !== "NON_BILLABLE" && e.status !== "REJECTED" && !isExpenseBilled((e.invoiceItem?.invoice.status as InvoiceStatus | undefined) ?? null),
   );
-  const journey = jobJourney(journeyFactsOf(job), { hasRequest: !!job.serviceRequest });
+  const facts = journeyFactsOf(job);
+  const journey = jobJourney(facts, { hasRequest: !!job.serviceRequest });
   const jobInvoices = [...new Map(lineRows.map((l) => [l.invoice.id, l.invoice])).values()];
 
   const timeline: { label: string; state: "done" | "current" | "pending" | "skipped"; meta?: string; notes?: string[] }[] = [
@@ -192,14 +199,12 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
         {(job.status === "IN_PROGRESS" || job.status === "WAITING") && (
           <SimpleActionButton action={moveJobAction.bind(null, job.id, "COMPLETE")} label="Mark completed" className={btnGreen} confirmMessage="Mark this job as completed?" />
         )}
-        {job.status === "COMPLETED" && isManager && (
-          <>
-            {/* Closing is offered once the job is billed and paid (the server enforces the same rule). */}
-            {toClose.length === 0 && (
-              <SimpleActionButton action={moveJobAction.bind(null, job.id, "CLOSE")} label="Close job" className={btnGreen} confirmMessage="Close this job? Closed jobs can't be reopened." />
-            )}
-            <SimpleActionButton action={moveJobAction.bind(null, job.id, "REOPEN")} label="Reopen" className={btn} />
-          </>
+        {/* Finance closes the file once it is accepted, billed and paid (the server enforces the same rule). */}
+        {job.status === "COMPLETED" && isFinance && financeStatus === "ACCEPTED" && toClose.length === 0 && (
+          <SimpleActionButton action={moveJobAction.bind(null, job.id, "CLOSE")} label="Close job" className={btnGreen} confirmMessage="Close this job? Closed jobs can't be reopened." />
+        )}
+        {job.status === "COMPLETED" && isManager && canReopen(financeStatus) && (
+          <SimpleActionButton action={moveJobAction.bind(null, job.id, "REOPEN")} label="Reopen" className={btn} />
         )}
         {isManager && (active || job.status === "OPEN") && (
           <details className="relative">
@@ -220,6 +225,17 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
               <li key={b}>{b}</li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {(job.status === "COMPLETED" || job.status === "CLOSED" || financeStatus !== "NOT_SUBMITTED") && job.status !== "CANCELLED" && (
+        <div className="mb-6">
+          <HandoverCard
+            job={{ id: job.id, jobNumber: job.jobNumber, status: job.status, financeStatus, serviceName: job.service.name }}
+            money={{ invoiced: fin.invoiced, outstanding: fin.outstanding, unbilled: facts.unbilled, draftLines: fin.draftLines }}
+            canOperate={canWork || (job.status === "COMPLETED" && hasPermission(me.grant, "jobs.manage"))}
+            isFinance={isFinance}
+          />
         </div>
       )}
 
@@ -598,8 +614,26 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
                 ))}
               </ul>
             )}
-            {job.status !== "CLOSED" && job.status !== "CANCELLED" ? (
+            {job.status !== "CLOSED" && job.status !== "CANCELLED" && !canInvoice(financeStatus) ? (
+              <p className="text-sm text-zinc-500">
+                Invoicing opens once Finance accepts this job&apos;s charges{job.status === "COMPLETED" ? " -- see Operations → Finance above." : "."}
+              </p>
+            ) : job.status !== "CLOSED" && job.status !== "CANCELLED" && !isFinance ? (
+              <p className="text-sm text-zinc-500">Finance invoices the customer.</p>
+            ) : job.status !== "CLOSED" && job.status !== "CANCELLED" ? (
               <ActionForm action={invoiceJobAction.bind(null, job.id)} submitLabel="Add to invoice" className="flex flex-col gap-3">
+                {pendingServiceCharges && (
+                  <div className="rounded-md bg-emerald-50 p-2 text-sm text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
+                    <p className="font-medium">Accepted service charges (added automatically):</p>
+                    <ul>
+                      {pendingServiceCharges.charges.map((c, i) => (
+                        <li key={i}>
+                          {c.description} -- {formatCurrency(c.amount)}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 {unbilled.length > 0 && (
                   <fieldset className="flex flex-col gap-1.5">
                     <legend className="mb-1 text-sm font-medium text-zinc-700 dark:text-zinc-300">Re-charge billable costs</legend>
