@@ -16,7 +16,7 @@ const GROUPS: { key: string; label: string; links: NavLink[] }[] = [
     label: "Operations",
     links: [
       { href: "/service-requests", label: "Service Requests", anyOf: ["requests.manage", "requests.approve"] },
-      { href: "/jobs", label: "Jobs / Cases", anyOf: ["jobs.view"] },
+      { href: "/jobs", label: "Jobs", anyOf: ["jobs.view"] },
       { href: "/cases", label: "Tax & Immigration Cases", anyOf: ["jobs.view"] },
       { href: "/reminders", label: "Follow-ups & Alerts", anyOf: ["jobs.view"] },
       { href: "/shipments", label: "Shipments", anyOf: ["shipments.manage"] },

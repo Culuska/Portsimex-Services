@@ -8,7 +8,8 @@ import { detailsOf, jobFinanceSelect, journeyFactsOf } from "@/lib/jobs";
 import { OPERATION_QUEUES, operationQueues, type OperationQueue } from "@/lib/freight-procedures";
 import { jobNextAction, jobStep, readyToClose, type StepKey } from "@/lib/journey";
 import { SERVICE_CATEGORIES, SERVICE_CATEGORY_LABELS, type ServiceCategory } from "@/lib/service-templates";
-import { Badge, ButtonLink, Card, EmptyState, PageHeader } from "@/components/ui";
+import { Badge, ButtonLink, EmptyState, PageHeader } from "@/components/ui";
+import { AutoSubmitCheckbox, AutoSubmitSelect } from "@/components/AutoSubmit";
 
 function dayBounds(offsetDays = 0) {
   const start = new Date();
@@ -62,18 +63,36 @@ function statusFilter(key: string): Prisma.JobWhereInput {
   }
 }
 
-const FILTERS = [
-  ["active", "Active"],
-  ["today", "Due today"],
-  ["overdue", "Overdue"],
-  ["waiting", "Waiting"],
-  ["billing", "To invoice"],
-  ["payment", "Awaiting payment"],
-  ["closing", "Ready to close"],
-  ["closed", "Closed"],
-  ["cancelled", "Cancelled"],
-  ["all", "All"],
+// Tabs, grouped by what people are looking for: the work in hand, the
+// money side, and the archive.
+const FILTER_GROUPS = [
+  [
+    ["active", "Active"],
+    ["today", "Due today"],
+    ["overdue", "Overdue"],
+    ["waiting", "Waiting"],
+  ],
+  [
+    ["billing", "To invoice"],
+    ["payment", "Awaiting payment"],
+    ["closing", "Ready to close"],
+  ],
+  [
+    ["closed", "Closed"],
+    ["cancelled", "Cancelled"],
+    ["all", "All"],
+  ],
 ] as const;
+const COUNTED = ["active", "today", "overdue", "waiting"] as const;
+
+function initials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join("");
+}
 
 export default async function JobsPage({ searchParams }: { searchParams: Promise<{ f?: string; cat?: string; mine?: string; q?: string; op?: string }> }) {
   const me = await requirePermission("jobs.view");
@@ -95,6 +114,9 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     take: 300,
     include: { client: true, service: true, responsible: true, stages: true, documents: true, ...jobFinanceSelect },
   });
+  const counts = Object.fromEntries(
+    await Promise.all(COUNTED.map(async (k) => [k, await prisma.job.count({ where: { ...jobScopeWhere(me), ...statusFilter(k) } })] as const)),
+  ) as Record<(typeof COUNTED)[number], number>;
   // Where each job is on the request -> ... -> closed journey; the finance
   // filters (to invoice / awaiting payment / ready to close) come from it.
   const rows = jobs
@@ -122,94 +144,201 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     for (const [k, v] of Object.entries(merged)) if (v) p.set(k, v);
     return `/jobs?${p.toString()}`;
   };
-  const chip = (active: boolean) =>
-    `rounded-full px-3 py-1 text-sm ${active ? "bg-brand-600 text-white" : "bg-white text-zinc-600 ring-1 ring-zinc-200 hover:bg-zinc-100 dark:bg-zinc-900 dark:text-zinc-300 dark:ring-zinc-800"}`;
+  const tab = (active: boolean) =>
+    `flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition-colors ${
+      active
+        ? "border-brand-600 text-brand-700 dark:border-brand-400 dark:text-brand-300"
+        : "border-transparent text-zinc-500 hover:border-zinc-300 hover:text-zinc-800 dark:hover:text-zinc-200"
+    }`;
+  const field =
+    "h-9 rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-800 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200";
+  const filtered = !!(q || queue || category || mine);
+  const th = "px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500";
 
   return (
     <div>
       <PageHeader
-        title="Jobs / Cases"
-        description="Every service the company is delivering, whatever the type -- the link between operations and finance"
-        action={<ButtonLink href="/service-requests/new">New service request</ButtonLink>}
+        title="Jobs"
+        description="All work for customers, from request to payment."
+        action={<ButtonLink href="/service-requests/new">+ New service request</ButtonLink>}
       />
-      <div className="mb-3 flex flex-wrap gap-2">
-        {FILTERS.map(([key, label]) => (
-          <Link key={key} href={qs({ f: key })} className={chip(f === key)}>{label}</Link>
+
+      <nav className="mb-4 flex overflow-x-auto border-b border-zinc-200 dark:border-zinc-800" aria-label="Job lists">
+        {FILTER_GROUPS.map((group, gi) => (
+          <div key={gi} className={`flex ${gi > 0 ? "ml-2 border-l border-zinc-200 pl-2 dark:border-zinc-800" : ""}`}>
+            {group.map(([key, label]) => {
+              const n = (counts as Record<string, number | undefined>)[key];
+              return (
+                <Link key={key} href={qs({ f: key })} className={tab(f === key)} aria-current={f === key ? "page" : undefined}>
+                  {label}
+                  {n !== undefined && n > 0 && (
+                    <span
+                      className={`rounded-full px-1.5 text-[11px] font-semibold tabular-nums ${
+                        key === "overdue"
+                          ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
+                          : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
+                      }`}
+                    >
+                      {n}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+          </div>
         ))}
-      </div>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <span className="text-xs font-medium text-zinc-500">Operation:</span>
-        <Link href={qs({ op: undefined })} className={chip(!queue)}>Any</Link>
-        {(Object.keys(OPERATION_QUEUES) as OperationQueue[]).map((k) => (
-          <Link key={k} href={qs({ op: k })} className={chip(queue === k)}>{OPERATION_QUEUES[k]}</Link>
-        ))}
-      </div>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Link href={qs({ cat: undefined })} className={chip(!category)}>All services</Link>
-        {SERVICE_CATEGORIES.filter((c) => c !== "OTHER").map((c) => (
-          <Link key={c} href={qs({ cat: c })} className={chip(category === c)}>{SERVICE_CATEGORY_LABELS[c]}</Link>
-        ))}
-        <Link href={qs({ mine: mine ? undefined : "1" })} className={chip(!!mine)}>My jobs</Link>
-        <form action="/jobs" className="ml-auto flex gap-2">
-          <input type="hidden" name="f" value={f} />
-          {category && <input type="hidden" name="cat" value={category} />}
-          <input name="q" defaultValue={q} placeholder="Search job, title or client" className="rounded-md border border-zinc-300 bg-white px-3 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900" />
-        </form>
-      </div>
+      </nav>
+
+      <form action="/jobs" className="mb-4 flex flex-wrap items-center gap-2">
+        <input type="hidden" name="f" value={f} />
+        <div className="relative min-w-0 flex-1 basis-56">
+          <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400">
+            <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M10.5 10.5L14 14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+          <input name="q" defaultValue={q} placeholder="Search job number, title or customer" aria-label="Search jobs" className={`${field} w-full pl-9`} />
+        </div>
+        <AutoSubmitSelect name="op" defaultValue={queue ?? ""} aria-label="Operation" className={field}>
+          <option value="">All operations</option>
+          {(Object.keys(OPERATION_QUEUES) as OperationQueue[]).map((k) => (
+            <option key={k} value={k}>{OPERATION_QUEUES[k]}</option>
+          ))}
+        </AutoSubmitSelect>
+        <AutoSubmitSelect name="cat" defaultValue={category ?? ""} aria-label="Service type" className={field}>
+          <option value="">All services</option>
+          {SERVICE_CATEGORIES.filter((c) => c !== "OTHER").map((c) => (
+            <option key={c} value={c}>{SERVICE_CATEGORY_LABELS[c]}</option>
+          ))}
+        </AutoSubmitSelect>
+        <label className={`${field} flex cursor-pointer items-center gap-2`}>
+          <AutoSubmitCheckbox name="mine" value="1" defaultChecked={!!mine} className="h-4 w-4 accent-brand-600" />
+          My jobs
+        </label>
+        <button type="submit" className="h-9 rounded-md bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300">
+          Search
+        </button>
+        {filtered && (
+          <Link href={qs({ q: undefined, op: undefined, cat: undefined, mine: undefined })} className="h-9 px-2 text-sm leading-9 text-zinc-500 hover:text-zinc-800 hover:underline dark:hover:text-zinc-200">
+            Clear filters
+          </Link>
+        )}
+      </form>
+
+      <p className="mb-2 text-xs text-zinc-500">
+        {rows.length === 1 ? "1 job" : `${rows.length} jobs`}
+        {rows.length >= 300 ? " (showing the first 300)" : ""}
+      </p>
 
       {rows.length === 0 ? (
-        <EmptyState message="No jobs match these filters." />
+        <EmptyState message={filtered ? "No jobs match these filters. Try Clear filters." : "No jobs in this list."} />
       ) : (
-        <Card className="overflow-x-auto p-0">
-          <table className="w-full min-w-[900px] text-left text-sm">
-            <thead className="border-b border-zinc-200 text-zinc-500 dark:border-zinc-800">
+        <>
+        {/* Phones: one card per job. */}
+        <ul className="flex flex-col gap-2 md:hidden">
+          {rows.map(({ j, step, next }) => {
+            const docsMissing = j.status === "CANCELLED" ? 0 : missingRequiredDocuments(j.documents).length;
+            const sla = slaState(j);
+            return (
+              <li key={j.id} className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <Link href={`/jobs/${j.id}`} className="font-semibold text-brand-700 hover:underline dark:text-brand-300">{j.jobNumber}</Link>
+                    <p className="truncate text-xs text-zinc-500">{j.client.name} · {j.service.name}</p>
+                  </div>
+                  <Badge status={j.status} />
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+                  <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${STEP_STYLE[step]}`}>{STEP_LABEL[step]}</span>
+                  {next ? <Link href={`/jobs/${j.id}${next.href ?? ""}`} className="hover:underline">{next.label} →</Link> : <span>{j.status === "CANCELLED" ? "Cancelled" : "Done"}</span>}
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+                  <span>{j.responsible?.name ?? "Not assigned"}</span>
+                  {j.dueDate && <span className="tabular-nums">Due {formatDate(j.dueDate)}</span>}
+                  {sla !== "NO_SLA" && sla !== "ON_TRACK" && <Badge status={sla} />}
+                  {docsMissing > 0 && <span className="font-medium text-red-700 dark:text-red-400">{docsMissing === 1 ? "1 document missing" : `${docsMissing} documents missing`}</span>}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="hidden overflow-x-auto rounded-lg border border-zinc-200 bg-white md:block dark:border-zinc-800 dark:bg-zinc-950">
+          <table className="w-full min-w-[980px] text-left text-sm">
+            <thead className="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/60">
               <tr>
-                <th className="px-4 py-3 font-medium">Job</th>
-                <th className="px-4 py-3 font-medium">Client</th>
-                <th className="px-4 py-3 font-medium">Service</th>
-                <th className="px-4 py-3 font-medium">Where it is · next step</th>
-                <th className="px-4 py-3 font-medium">Responsible</th>
-                <th className="px-4 py-3 font-medium">Due</th>
-                <th className="px-4 py-3 font-medium">Status</th>
+                <th className={th}>Job</th>
+                <th className={th}>Customer</th>
+                <th className={th}>Stage · next step</th>
+                <th className={th}>Responsible</th>
+                <th className={th}>Due</th>
+                <th className={th}>Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
               {rows.map(({ j, step, next }) => {
-                const docsMissing = missingRequiredDocuments(j.documents).length;
+                const docsMissing = j.status === "CANCELLED" ? 0 : missingRequiredDocuments(j.documents).length;
                 const sla = slaState(j);
+                const late = sla === "OVERDUE" || sla === "COMPLETED_LATE";
                 return (
-                  <tr key={j.id}>
+                  <tr key={j.id} className="align-top transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900/50">
                     <td className="px-4 py-3">
-                      <Link href={`/jobs/${j.id}`} className="font-medium text-zinc-900 hover:underline dark:text-zinc-50">{j.jobNumber}</Link>
-                      <p className="max-w-[240px] truncate text-xs text-zinc-500">{j.title}</p>
+                      <Link href={`/jobs/${j.id}`} className="whitespace-nowrap font-semibold text-brand-700 hover:underline dark:text-brand-300">
+                        {j.jobNumber}
+                      </Link>
+                      <p className="mt-0.5 max-w-[260px] truncate text-xs text-zinc-500" title={j.service.name}>{j.service.name}</p>
                     </td>
-                    <td className="px-4 py-3 text-zinc-700 dark:text-zinc-300">{j.client.name}</td>
-                    <td className="px-4 py-3 text-zinc-500">{j.service.name}</td>
-                    <td className="px-4 py-3 text-zinc-500">
-                      <span className={`mr-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${STEP_STYLE[step]}`}>{STEP_LABEL[step]}</span>
-                      {next ? (
-                        <Link href={`/jobs/${j.id}${next.href ?? ""}`} className="text-xs hover:underline">
-                          {next.label}
-                        </Link>
+                    <td className="px-4 py-3 font-medium text-zinc-800 dark:text-zinc-200">{j.client.name}</td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${STEP_STYLE[step]}`}>
+                        {STEP_LABEL[step]}
+                      </span>
+                      <div className="mt-1 max-w-[280px] text-xs text-zinc-600 dark:text-zinc-400">
+                        {next ? (
+                          <Link href={`/jobs/${j.id}${next.href ?? ""}`} className="hover:text-brand-700 hover:underline dark:hover:text-brand-300">
+                            {next.label} →
+                          </Link>
+                        ) : (
+                          <span>{j.status === "CANCELLED" ? "Cancelled" : "Done"}</span>
+                        )}
+                      </div>
+                      {docsMissing > 0 && (
+                        <p className="mt-1 flex items-center gap-1 whitespace-nowrap text-[11px] font-medium text-red-700 dark:text-red-400">
+                          <span className="h-1.5 w-1.5 rounded-full bg-red-600" aria-hidden />
+                          {docsMissing === 1 ? "1 document missing" : `${docsMissing} documents missing`}
+                        </p>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      {j.responsible ? (
+                        <span className="flex items-center gap-2 whitespace-nowrap text-zinc-700 dark:text-zinc-300">
+                          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand-100 text-[11px] font-semibold text-brand-800 dark:bg-brand-900/50 dark:text-brand-200" aria-hidden>
+                            {initials(j.responsible.name)}
+                          </span>
+                          {j.responsible.name}
+                        </span>
                       ) : (
-                        <span className="text-xs">{j.status === "CANCELLED" ? "Cancelled" : "Done"}</span>
-                      )}
-                      {docsMissing > 0 && j.status !== "CANCELLED" && (
-                        <span className="ml-2 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 dark:bg-red-900/40 dark:text-red-300">DOCS INCOMPLETE</span>
+                        <span className="text-xs text-zinc-400">Not assigned</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-zinc-500">{j.responsible?.name ?? "—"}</td>
                     <td className="px-4 py-3">
-                      <p className="text-zinc-500">{formatDate(j.dueDate)}</p>
-                      {sla !== "NO_SLA" && sla !== "ON_TRACK" && <Badge status={sla} />}
+                      <p className={`whitespace-nowrap tabular-nums ${late ? "font-medium text-red-700 dark:text-red-400" : "text-zinc-600 dark:text-zinc-400"}`}>
+                        {j.dueDate ? formatDate(j.dueDate) : "—"}
+                      </p>
+                      {sla !== "NO_SLA" && sla !== "ON_TRACK" && (
+                        <div className="mt-1">
+                          <Badge status={sla} />
+                        </div>
+                      )}
                     </td>
-                    <td className="px-4 py-3"><Badge status={j.status} /></td>
+                    <td className="px-4 py-3">
+                      <Badge status={j.status} />
+                    </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-        </Card>
+        </div>
+        </>
       )}
     </div>
   );
