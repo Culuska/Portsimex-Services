@@ -24,7 +24,7 @@ export default function Pipeline({ columns }: { columns: PipelineColumn[] }) {
       <div className="mb-3 flex items-baseline justify-between">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Work pipeline -- request to payment</h2>
       </div>
-      <ol className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+      <ol className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-7">
         {columns.map((c, i) => (
           <li
             key={c.label}

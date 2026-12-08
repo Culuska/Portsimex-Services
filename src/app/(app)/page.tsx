@@ -8,7 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { invoiceBalance } from "@/lib/invoices";
 import { detailsOf, financialsOf, jobFinanceSelect, jobJourneySelect, journeyFactsOf } from "@/lib/jobs";
-import { jobStep, readyToClose } from "@/lib/journey";
+import { jobNextAction, jobStep, readyToClose } from "@/lib/journey";
 import Pipeline, { type PipelineColumn } from "./Pipeline";
 import { summarize } from "@/lib/job-finance";
 import { missingRequiredDocuments, slaState } from "@/lib/job-rules";
@@ -80,6 +80,25 @@ export default async function DashboardPage() {
     }),
     prisma.job.count({ where: { status: "CLOSED", closedAt: { gte: monthStart }, ...scope } }),
   ]);
+  const [myJobs, financeInbox] = await Promise.all([
+    prisma.job.findMany({
+      where: {
+        responsibleId: me.id,
+        OR: [{ status: { in: ["OPEN", "IN_PROGRESS", "WAITING"] } }, { status: "COMPLETED", financeStatus: { in: ["NOT_SUBMITTED", "RETURNED"] } }],
+      },
+      select: { ...jobJourneySelect, jobNumber: true, dueDate: true, completedAt: true, client: { select: { name: true } } },
+      orderBy: { dueDate: { sort: "asc", nulls: "last" } },
+      take: 40,
+    }),
+    hasPermission(me.grant, "invoices.manage")
+      ? prisma.job.findMany({
+          where: { financeStatus: { in: ["PENDING_REVIEW", "UNDER_REVIEW", "AMENDMENT_REQUESTED"] }, ...scope },
+          select: { id: true, jobNumber: true, financeStatus: true, client: { select: { name: true } } },
+          orderBy: { updatedAt: "asc" },
+          take: 20,
+        })
+      : Promise.resolve([]),
+  ]);
 
   const bal = (code: string) => Number(balances.find((b) => b.code === code)?.balance ?? 0);
   const cashOnHand = balances.filter((b) => b.kind === "CASH" || (b.code === "1000" && !b.kind)).reduce((s, b) => s + Number(b.balance), 0);
@@ -134,8 +153,24 @@ export default async function DashboardPage() {
       viewAll: "/jobs",
       empty: "No active jobs.",
     });
+    const withFinance = completed.filter((x) => jobStep(x.f) === "finance");
     columns.push({
       step: 3,
+      label: "Finance review",
+      who: "Finance",
+      count: withFinance.length,
+      value: withFinance.length ? "sent, waiting or returned" : undefined,
+      items: withFinance.slice(0, 4).map(({ j, f }) => ({
+        href: `/jobs/${j.id}#handover`,
+        title: `${j.jobNumber} · ${j.client.name}`,
+        meta: f.financeStatus === "NOT_SUBMITTED" ? "not sent yet" : (f.financeStatus ?? "").replace(/_/g, " ").toLowerCase(),
+        flag: f.financeStatus === "RETURNED" ? "red" : f.financeStatus === "NOT_SUBMITTED" ? "amber" : undefined,
+      })),
+      viewAll: "/finance/handover",
+      empty: "Nothing with Finance.",
+    });
+    columns.push({
+      step: 4,
       label: "To invoice",
       who: "Finance",
       count: toBill.length,
@@ -154,7 +189,7 @@ export default async function DashboardPage() {
   }
   if (can("invoices.view")) {
     columns.push({
-      step: 4,
+      step: 5,
       label: "Awaiting payment",
       who: "Finance",
       count: unpaidInvoices.length,
@@ -171,9 +206,9 @@ export default async function DashboardPage() {
   }
   if (can("jobs.view")) {
     columns.push({
-      step: 5,
+      step: 6,
       label: "Ready to close",
-      who: "Manager",
+      who: "Finance",
       count: toClose.length,
       value: toClose.length ? "done, billed and paid" : undefined,
       items: toClose.slice(0, 4).map(({ j, f }) => ({ href: `/jobs/${j.id}`, title: `${j.jobNumber} · ${j.client.name}`, meta: `${formatCurrency(f.invoiced)} paid` })),
@@ -181,7 +216,7 @@ export default async function DashboardPage() {
       empty: "Nothing to close.",
     });
     columns.push({
-      step: 6,
+      step: 7,
       label: "Closed",
       who: "Manager",
       count: closedThisMonth,
@@ -210,11 +245,10 @@ export default async function DashboardPage() {
     "In operations": "jobs.manage",
     "To invoice": "invoices.manage",
     "Awaiting payment": "payments.record",
-    "Ready to close": "jobs.supervise",
+    "Finance review": "invoices.manage",
+    "Ready to close": "invoices.manage",
   };
   if (!isFullAccessRole(me.role)) for (const c of columns) c.mine = !!STEP_PERMISSION[c.label] && can(STEP_PERMISSION[c.label]);
-  const mySteps = columns.filter((c) => c.mine).map((c) => c.label.toLowerCase());
-  const myStepsLabel = mySteps.length ? mySteps.join(", ") : null;
 
   const queueCounts = Object.fromEntries((Object.keys(OPERATION_QUEUES) as OperationQueue[]).map((k) => [k, 0])) as Record<OperationQueue, number>;
   for (const j of activeJobs) {
@@ -222,17 +256,128 @@ export default async function DashboardPage() {
   }
   const activeCustomers = can("clients.view") ? await prisma.client.count({ where: { stage: "ACTIVE" } }) : null;
 
+  // --- My work today: the few things this person should do, most urgent first ---
+  type Todo = { key: string; href: string; what: string; where: string; why?: string; tone?: "red" | "amber"; rank: number };
+  const todos: Todo[] = [];
+  const soon = new Date(today.getTime() + 3 * 86_400_000); // due today, tomorrow or the day after
+  for (const j of myJobs) {
+    const next = jobNextAction(journeyFactsOf(j));
+    if (!next || next.who === "Finance") continue;
+    const late = j.dueDate && j.dueDate < today && j.status !== "COMPLETED";
+    const dueToday = j.dueDate && !late && j.dueDate < new Date(today.getTime() + 86_400_000);
+    todos.push({
+      key: `job-${j.id}`,
+      href: `/jobs/${j.id}${next.href ?? ""}`,
+      what: next.label,
+      where: `${j.jobNumber} · ${j.client.name}`,
+      why: j.financeStatus === "RETURNED" ? "Returned by Finance" : late ? `Overdue since ${formatDate(j.dueDate)}` : dueToday ? "Due today" : j.dueDate ? `Due ${formatDate(j.dueDate)}` : undefined,
+      tone: j.financeStatus === "RETURNED" || late ? "red" : dueToday ? "amber" : undefined,
+      rank: j.financeStatus === "RETURNED" || late ? 0 : dueToday ? 1 : 3,
+    });
+  }
+  for (const t of myTasks) {
+    if (!t.dueDate || t.dueDate >= soon || t.job.status === "COMPLETED") continue;
+    const late = t.dueDate < today;
+    todos.push({
+      key: `task-${t.id}`,
+      href: `/jobs/${t.jobId}#tasks`,
+      what: t.title,
+      where: t.job.jobNumber,
+      why: late ? `Task overdue since ${formatDate(t.dueDate)}` : `Task due ${formatDate(t.dueDate)}`,
+      tone: late ? "red" : "amber",
+      rank: late ? 0 : 2,
+    });
+  }
+  for (const j of financeInbox) {
+    todos.push({
+      key: `fin-${j.id}`,
+      href: `/jobs/${j.id}#handover`,
+      what: j.financeStatus === "AMENDMENT_REQUESTED" ? "Decide on a charge change" : "Check the job Operations sent",
+      where: `${j.jobNumber} · ${j.client.name}`,
+      why: "Waiting for Finance",
+      tone: "amber",
+      rank: 1,
+    });
+  }
+  if (can("invoices.manage")) {
+    for (const { j, f } of toBill.slice(0, 10)) {
+      todos.push({ key: `bill-${j.id}`, href: `/jobs/${j.id}#billing`, what: jobNextAction(f)?.label ?? "Invoice the customer", where: `${j.jobNumber} · ${j.client.name}`, why: "Accepted by Finance", rank: 2 });
+    }
+  }
+  if (can("requests.approve")) {
+    for (const r of awaitingRequests.slice(0, 10)) {
+      todos.push({ key: `sr-${r.id}`, href: `/service-requests/${r.id}`, what: "Approve the customer's request", where: `${r.requestNumber} · ${r.client.name}`, why: r.priority === "URGENT" ? "Urgent" : undefined, tone: r.priority === "URGENT" ? "red" : undefined, rank: r.priority === "URGENT" ? 0 : 2 });
+    }
+  }
+  if (canApprove) {
+    for (const e of pendingExpenses) {
+      todos.push({ key: `exp-${e.id}`, href: `/expenses/${e.id}`, what: `Approve a cost: ${e.description}`, where: formatCurrency(e.amount.toString()), why: "Waiting for approval", tone: "amber", rank: 1 });
+    }
+  }
+  todos.sort((a, b) => a.rank - b.rank);
+
   return (
     <div>
       <div className="mb-6">
         <h1 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-50">Welcome, {me.name.split(" ")[0]}</h1>
         <p className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-zinc-500">
           <span className="rounded-full bg-brand-600 px-2.5 py-0.5 text-xs font-semibold text-white">{me.profileName ?? "Staff"}</span>
-          {myStepsLabel && <span>Your steps are marked below: {myStepsLabel}.</span>}
           <span className="text-zinc-400">· {formatDate(new Date())}</span>
         </p>
       </div>
 
+      <section className="mb-8 rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
+          <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">My work today</h2>
+          <span className="text-sm text-zinc-500">{todos.length === 0 ? "Nothing waiting for you" : `${todos.length} thing${todos.length === 1 ? "" : "s"} to do`}</span>
+        </div>
+        {todos.length === 0 ? (
+          <p className="px-5 py-6 text-sm text-zinc-500">
+            You&apos;re up to date.{" "}
+            {can("requests.manage") && (
+              <Link href="/work/new" className="font-medium text-brand-700 hover:underline dark:text-brand-300">
+                Open new work
+              </Link>
+            )}
+          </p>
+        ) : (
+          <ol className="divide-y divide-zinc-100 dark:divide-zinc-800">
+            {todos.slice(0, 15).map((t) => (
+              <li key={t.key}>
+                <Link href={t.href} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-3 hover:bg-zinc-50 dark:hover:bg-zinc-900/50">
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-zinc-900 dark:text-zinc-50">{t.what} →</span>
+                    <span className="block text-xs text-zinc-500">{t.where}</span>
+                  </span>
+                  {t.why && (
+                    <span
+                      className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${
+                        t.tone === "red"
+                          ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
+                          : t.tone === "amber"
+                            ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+                            : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
+                      }`}
+                    >
+                      {t.why}
+                    </span>
+                  )}
+                </Link>
+              </li>
+            ))}
+          </ol>
+        )}
+        {todos.length > 15 && <p className="border-t border-zinc-100 px-5 py-2 text-xs text-zinc-500 dark:border-zinc-800">+ {todos.length - 15} more -- finish these first.</p>}
+      </section>
+
+      <details className="group" open={false}>
+        <summary className="mb-4 flex cursor-pointer list-none items-center gap-2 text-sm font-semibold text-zinc-700 dark:text-zinc-300 [&::-webkit-details-marker]:hidden">
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden className="text-zinc-400 transition-transform group-open:rotate-90">
+            <path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          </svg>
+          Company overview
+          <span className="font-normal text-zinc-500">-- the whole pipeline, numbers and reports</span>
+        </summary>
       <Pipeline columns={columns} />
 
       {can("jobs.view") && (
@@ -378,6 +523,7 @@ export default async function DashboardPage() {
           </Card>
         )}
       </div>
+      </details>
     </div>
   );
 }
