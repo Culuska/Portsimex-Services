@@ -300,7 +300,7 @@ export default async function QuoteDetailPage({
             <h2 className="mb-3 font-semibold text-zinc-900 dark:text-zinc-50">Service request &amp; jobs</h2>
             {quote.serviceRequest ? (
               <div>
-                <p className="text-sm text-zinc-500">Converted to</p>
+                <p className="text-sm text-zinc-500">{quote.serviceRequest.status === "QUOTED" ? (quote.status === "ACCEPTED" ? "Accepted -- approve the request to open the work:" : "Answers the customer's request") : "Request"}</p>
                 <Link href={`/service-requests/${quote.serviceRequest.id}`} className="text-sm font-medium text-zinc-900 hover:underline dark:text-zinc-50">
                   {quote.serviceRequest.requestNumber}
                 </Link>

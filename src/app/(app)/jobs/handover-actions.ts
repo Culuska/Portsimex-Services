@@ -9,6 +9,7 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { hasPermission } from "@/lib/permission-catalog";
 import { requireJobAccess } from "@/lib/session";
 import { audit } from "@/lib/audit";
 import { canSubmit, handoverBlocker, parseServiceCharges, type FinanceStatus } from "@/lib/handover-rules";
@@ -38,6 +39,8 @@ async function latestRound(jobId: string) {
 
 export async function submitHandoverAction(jobId: string, _prev: State, formData: FormData): Promise<State> {
   const user = await requireJobAccess(jobId, "jobs.manage");
+  // The officer's completed file is reviewed by an Operations Manager, who sends it to Finance.
+  if (!hasPermission(user.grant, "jobs.supervise")) return { error: "Only an Operations Manager can send a job to Finance -- your completed job is waiting for their review." };
   const job = await jobOf(jobId);
   if (!canSubmit(job.financeStatus as FinanceStatus)) return { error: "Finance already has this job." };
 

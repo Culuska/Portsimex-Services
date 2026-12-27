@@ -35,6 +35,8 @@ export default function QuoteForm({
   shipments,
   purchaseRequests,
   defaultShipmentId,
+  defaultClientId,
+  serviceRequest,
 }: {
   clients: {
     id: string;
@@ -52,6 +54,9 @@ export default function QuoteForm({
     serviceType: string | null;
   }[];
   defaultShipmentId?: string;
+  defaultClientId?: string;
+  // The customer request this quotation answers, when started from one.
+  serviceRequest?: { id: string; requestNumber: string } | null;
 }) {
   const [state, formAction, pending] = useActionState(createQuoteAction, {
     error: null,
@@ -59,12 +64,12 @@ export default function QuoteForm({
   const [items, setItems] = useState<LineItem[]>([
     { description: "", quantity: "1", unitPrice: "", serviceType: "" },
   ]);
-  const [clientId, setClientId] = useState("");
-  const [paymentTerms, setPaymentTerms] = useState("");
   const termsFor = (id: string) => {
     const days = clients.find((c) => c.id === id)?.paymentTermsDays;
     return days ? `Payment within ${days} days of the invoice date` : "Payment on receipt of the invoice";
   };
+  const [clientId, setClientId] = useState(defaultClientId ?? "");
+  const [paymentTerms, setPaymentTerms] = useState(defaultClientId ? termsFor(defaultClientId) : "");
 
   const total = items.reduce(
     (sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0),
@@ -147,6 +152,12 @@ export default function QuoteForm({
       }}
       className="flex flex-col gap-4 max-w-2xl"
     >
+      {serviceRequest && (
+        <p className="rounded-md bg-brand-50 px-3 py-2 text-sm text-brand-800 dark:bg-brand-950/40 dark:text-brand-200">
+          This quotation answers the customer&apos;s request <strong>{serviceRequest.requestNumber}</strong>. Once they accept it, approve that request to open the work.
+          <input type="hidden" name="serviceRequestId" value={serviceRequest.id} />
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-4">
         <div className="flex flex-col gap-1">
           <label htmlFor="clientId" className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
@@ -156,6 +167,7 @@ export default function QuoteForm({
             id="clientId"
             name="clientId"
             required
+            disabled={!!serviceRequest}
             value={clientId}
             onChange={(e) => {
               setClientId(e.target.value);
@@ -170,6 +182,7 @@ export default function QuoteForm({
               </option>
             ))}
           </select>
+          {serviceRequest && <input type="hidden" name="clientId" value={clientId} />}
         </div>
         <div className="flex flex-col gap-1">
           <label htmlFor="type" className="text-sm font-medium text-zinc-700 dark:text-zinc-300">

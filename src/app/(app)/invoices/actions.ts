@@ -255,6 +255,18 @@ export async function addPaymentAction(
 
   const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id }, include: { items: true, payments: true, client: true } });
   if (invoice.status === "CANCELLED") return { error: "This invoice is cancelled." };
+  if (invoice.status === "DRAFT") return { error: "Issue the invoice before recording a payment against it." };
+  // Duplicate payments: a fully paid invoice takes no more money, and the
+  // same transaction reference can't be recorded twice for one customer.
+  if (invoiceBalance(invoice) <= 0.005) return { error: `${invoice.invoiceNumber} is already fully paid -- record extra money as a client advance instead.` };
+  const ref = d.reference?.trim();
+  if (ref) {
+    const dup = await prisma.payment.findFirst({
+      where: { reference: { equals: ref, mode: "insensitive" }, advanceId: null, invoice: { clientId: invoice.clientId } },
+      select: { invoice: { select: { invoiceNumber: true } } },
+    });
+    if (dup) return { error: `A payment with reference ${ref} was already recorded on ${dup.invoice.invoiceNumber}.` };
+  }
   const { applied, excess } = splitPayment(d.amount, invoiceBalance(invoice));
   const paidAt = businessDate(d.paidAt);
 

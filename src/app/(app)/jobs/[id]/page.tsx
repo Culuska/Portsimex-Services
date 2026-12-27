@@ -263,6 +263,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
             money={{ invoiced: fin.invoiced, outstanding: fin.outstanding, unbilled: facts.unbilled, draftLines: fin.draftLines }}
             canOperate={canWork || (job.status === "COMPLETED" && hasPermission(me.grant, "jobs.manage"))}
             isFinance={isFinance}
+            canSend={hasPermission(me.grant, "jobs.supervise")}
           />
         </div>
       )}

@@ -104,7 +104,7 @@ export default async function ServiceRequestPage({ params }: { params: Promise<{
             />
           ))}
           {["REVIEWED", "SUBMITTED"].includes(sr.status) && !sr.quote && (
-            <Link href={`/quotes/new?clientId=${sr.clientId}`} className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300">
+            <Link href={`/quotes/new?requestId=${sr.id}`} className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300">
               Prepare quotation
             </Link>
           )}

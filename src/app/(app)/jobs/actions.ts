@@ -27,7 +27,7 @@ import { appendNote, exemptionEvidenceBlocker, exemptionProcedure, isExemptionSe
 import { createJob } from "@/lib/jobs";
 import { applyFreightRoute, replaceWorkflow } from "@/lib/workflow";
 import { canInvoice, canReopen, FINANCE_STATUS_LABEL, type FinanceStatus } from "@/lib/handover-rules";
-import { unbilledServiceCharges } from "@/lib/handover";
+import { notify, unbilledServiceCharges, usersWithPermission } from "@/lib/handover";
 import { CLEAR_INVOICE_APPROVAL } from "@/lib/invoice-approval";
 import { redirect } from "next/navigation";
 import { freightKindOf, freightProcedure, isFreightMode, jobFields, jobFreightMode, procedureLabel } from "@/lib/freight-procedures";
@@ -128,6 +128,10 @@ export async function moveJobAction(jobId: string, move: Move): Promise<State> {
       message: `${job.jobNumber} moved from ${job.status} to ${to}.`,
     });
     await syncServiceRequestStatus(tx, job.serviceRequestId);
+    if (move === "COMPLETE") {
+      const managers = (await usersWithPermission("jobs.supervise", tx)).filter((id) => id !== user.id);
+      await notify(tx, managers, jobId, `${user.name ?? "An officer"} completed ${job.jobNumber} -- review it and send it to Finance.`);
+    }
   });
   refresh(jobId);
   return ok;
@@ -550,7 +554,7 @@ export async function invoiceJobAction(jobId: string, _prev: State, formData: Fo
   const lines: Prisma.InvoiceItemCreateWithoutInvoiceInput[] = [];
   for (const e of chosen) {
     lines.push({
-      description: `${e.description} (re-charged at cost)`,
+      description: `${e.description.replace(/\s*\(ER-\d{4}-\d+\)/, "")} (re-charged at cost)`,
       quantity: 1,
       unitPrice: e.amount,
       job: { connect: { id: job.id } },

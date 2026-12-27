@@ -113,9 +113,11 @@ export async function createServiceRequestAction(_prev: State, formData: FormDat
 export async function moveServiceRequestAction(id: string, to: RequestStatus): Promise<State> {
   const user = await requirePermission("requests.manage", "requests.approve");
   if (MANAGER_ONLY.includes(to) && !hasPermission(user.grant, "requests.approve")) return { error: "Only a manager can do that." };
-  const sr = await prisma.serviceRequest.findUniqueOrThrow({ where: { id }, include: { jobs: true } });
+  const sr = await prisma.serviceRequest.findUniqueOrThrow({ where: { id }, include: { jobs: true, quote: { select: { status: true, quoteNumber: true } } } });
   if (!canMoveRequest(sr.status, to)) return { error: `A ${sr.status.toLowerCase()} request can't be moved to ${to.toLowerCase()}.` };
   if (to === "APPROVED") {
+    // A quoted request opens work only once the customer has accepted the price.
+    if (sr.quote && sr.quote.status !== "ACCEPTED") return { error: `The customer hasn't accepted ${sr.quote.quoteNumber} yet.` };
     const blocked = await customerBlock(prisma, sr.clientId);
     if (blocked) return { error: blocked };
   }

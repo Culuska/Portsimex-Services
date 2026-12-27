@@ -34,12 +34,15 @@ export async function HandoverCard({
   job,
   money,
   canOperate,
+  canSend,
   isFinance,
 }: {
   job: { id: string; jobNumber: string; status: string; financeStatus: string; serviceName: string };
   money: { invoiced: number; outstanding: number; unbilled: number; draftLines: number };
   /** Operations: may send the job / ask for a charge change. */
   canOperate: boolean;
+  // Operations Manager: reviews the officer's completed file and sends it.
+  canSend: boolean;
   /** Finance: may check, accept or return. */
   isFinance: boolean;
 }) {
@@ -47,12 +50,34 @@ export async function HandoverCard({
   const [rounds, checklist, jobRow] = await Promise.all([
     loadHandover(job.id),
     jobChecklist(job.id),
-    prisma.job.findUniqueOrThrow({ where: { id: job.id }, select: { clientId: true, serviceId: true } }),
+    prisma.job.findUniqueOrThrow({
+      where: { id: job.id },
+      select: {
+        clientId: true,
+        serviceId: true,
+        serviceRequest: {
+          select: {
+            _count: { select: { lines: true } },
+            quote: { select: { quoteNumber: true, status: true, items: { select: { description: true, quantity: true, unitPrice: true, variation: { select: { status: true } } } } } },
+          },
+        },
+      },
+    }),
   ]);
   const latest = rounds[0];
+  // The customer accepted a quotation for this one-service request: its
+  // prices are the default charges (a multi-service quotation would be
+  // billed again on every job, so those start from the agreed rates).
+  const sr = jobRow.serviceRequest;
+  const quoted =
+    !latest && sr?.quote?.status === "ACCEPTED" && sr._count.lines === 1
+      ? sr.quote.items
+          .filter((i) => !i.variation || i.variation.status === "APPROVED")
+          .map((i) => ({ description: `${i.description} (quotation ${sr.quote!.quoteNumber})`, amount: Math.round(Number(i.quantity) * Number(i.unitPrice) * 100) / 100 }))
+      : [];
   // With an active agreement, the customer's agreed rate for this service is
   // the default service charge (the officer can still change it).
-  const agreed = latest
+  const agreed = latest || quoted.length
     ? []
     : (await prisma.clientRate.findMany({ where: { clientId: jobRow.clientId, status: "APPROVED", OR: [{ serviceId: jobRow.serviceId }, { serviceId: null }] }, orderBy: { serviceId: "asc" } }))
         .filter((r) => isRateActive(r))
@@ -60,10 +85,12 @@ export async function HandoverCard({
         .slice(0, 3);
   const defaults = latest
     ? readServiceCharges(latest.serviceCharges).slice(0, 1)
-    : agreed.map((r) => ({ description: `${r.description} (agreed rate, ${r.unit})`, amount: Number(r.price) }));
+    : quoted.length
+      ? quoted
+      : agreed.map((r) => ({ description: `${r.description} (agreed rate, ${r.unit})`, amount: Number(r.price) }));
   const lastReturn = rounds.find((r) => r.outcome === "RETURNED" || r.outcome === "AMENDMENT_APPROVED");
   const stageAt = financeStageOf({ financeStatus: status, ...money });
-  const showSubmit = canOperate && canSubmit(status) && job.status === "COMPLETED";
+  const showSubmit = canOperate && canSend && canSubmit(status) && job.status === "COMPLETED";
 
   return (
     <Card id="handover">
@@ -112,7 +139,7 @@ export async function HandoverCard({
               ))}
           </ul>
           {job.status !== "COMPLETED" ? (
-            <p className="text-sm text-zinc-500">Finish the work and mark the job completed, then send it to Finance here.</p>
+            <p className="text-sm text-zinc-500">Finish the work and mark the job completed. An Operations Manager then reviews it and sends it to Finance here.</p>
           ) : showSubmit ? (
             <ActionForm action={submitHandoverAction.bind(null, job.id)} submitLabel="Send to Finance" pendingLabel="Sending…" buttonClassName={btnGreen} keepValues>
               <fieldset className="flex flex-col gap-1.5">
@@ -166,7 +193,7 @@ export async function HandoverCard({
               <textarea name="note" rows={2} placeholder="Note for Finance (optional)" className={fieldClass} />
             </ActionForm>
           ) : (
-            <p className="text-sm text-zinc-500">The job&apos;s officer or a manager sends it to Finance.</p>
+            <p className="text-sm text-zinc-500">Waiting for an Operations Manager to review the completed job and send it to Finance.</p>
           )}
         </>
       )}

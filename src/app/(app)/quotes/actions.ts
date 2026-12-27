@@ -100,6 +100,15 @@ export async function createQuoteAction(
   const blocked = await prisma.client.findUnique({ where: { id: parsed.data.clientId }, select: { status: true } });
   if (blocked?.status === "SUSPENDED") return { error: "This customer is suspended -- no new quotations." };
 
+  // Answering a customer request: same customer, still waiting, not quoted yet.
+  const srId = String(formData.get("serviceRequestId") ?? "");
+  if (srId) {
+    const sr = await prisma.serviceRequest.findUnique({ where: { id: srId }, select: { clientId: true, quoteId: true, status: true } });
+    if (!sr || sr.clientId !== parsed.data.clientId) return { error: "That request belongs to another customer." };
+    if (sr.quoteId) return { error: "That request already has a quotation." };
+    if (!["SUBMITTED", "REVIEWED"].includes(sr.status)) return { error: "That request has already been decided." };
+  }
+
   const quoteNumber = await generateQuoteNumber();
 
   const quote = await prisma.quote.create({
@@ -129,6 +138,14 @@ export async function createQuoteAction(
       },
     },
   });
+  if (srId) {
+    // Guarded: a second quotation started at the same time can't also take it.
+    const linked = await prisma.serviceRequest.updateMany({ where: { id: srId, quoteId: null }, data: { quoteId: quote.id, status: "QUOTED" } });
+    if (linked.count === 0) {
+      await prisma.quote.delete({ where: { id: quote.id } });
+      return { error: "That request already has a quotation." };
+    }
+  }
   await audit(prisma, user, {
     action: "QUOTE_CREATED",
     module: "Quotes",

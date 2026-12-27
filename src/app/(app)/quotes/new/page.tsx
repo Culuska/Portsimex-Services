@@ -7,10 +7,14 @@ import { isRateActive } from "@/lib/agreement-rules";
 export default async function NewQuotePage({
   searchParams,
 }: {
-  searchParams: Promise<{ shipmentId?: string }>;
+  searchParams: Promise<{ shipmentId?: string; requestId?: string }>;
 }) {
   await requirePermission("quotes.manage");
-  const { shipmentId } = await searchParams;
+  const { shipmentId, requestId } = await searchParams;
+  // Started from a customer request: the quotation is tied to it.
+  const sr = requestId
+    ? await prisma.serviceRequest.findFirst({ where: { id: requestId, quoteId: null, status: { in: ["SUBMITTED", "REVIEWED"] } }, select: { id: true, requestNumber: true, clientId: true } })
+    : null;
   const [clients, shipments, purchaseRequests] = await Promise.all([
     prisma.client.findMany({
       orderBy: { name: "asc" },
@@ -57,6 +61,8 @@ export default async function NewQuotePage({
           clientId: pr.clientId!,
         }))}
         defaultShipmentId={shipmentId}
+        defaultClientId={sr?.clientId}
+        serviceRequest={sr ? { id: sr.id, requestNumber: sr.requestNumber } : null}
       />
     </div>
   );
