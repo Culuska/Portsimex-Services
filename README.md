@@ -17,6 +17,11 @@ A combined operational and financial tracking app for Portsimex Services (freigh
 - **Expenses** — categorized costs, optionally linked to a vendor and/or shipment for job costing
 - **Users** — admin-only user management with role assignment
 
+## Documentation
+
+- [User guide by role](docs/USER-GUIDE.md)
+- [Final test report](docs/TEST-REPORT.md)
+
 ## Getting started
 
 1. Copy `.env.example` to `.env` and fill in `DATABASE_URL` (PostgreSQL) and `AUTH_SECRET` (`openssl rand -base64 32`).
