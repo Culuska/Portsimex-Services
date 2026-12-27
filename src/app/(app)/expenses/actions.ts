@@ -13,6 +13,8 @@ import { nextFinanceNumber } from "@/lib/numbering";
 import { uploadJobFile } from "@/lib/blob";
 import { assertCanTransitionExpenseStatus, decideExpenseStatus } from "@/lib/expense-approval";
 import { makerCheckerError } from "@/lib/maker-checker";
+import { budgetUse, refreshBudgetAlert } from "@/lib/budget";
+import { committedOf, overBudgetBy } from "@/lib/budget-rules";
 import { audit } from "@/lib/audit";
 import { isExpenseBilled, type InvoiceStatus } from "@/lib/job-finance";
 import { syncBillStatus } from "@/lib/finance";
@@ -132,7 +134,14 @@ export async function createExpenseAction(
   if ("error" in attribution) return attribution;
 
   const settings = await getSettings();
-  const status = decideExpenseStatus(parsed.data.amount, parsed.data.status, settings.expenseApprovalThreshold);
+  let status = decideExpenseStatus(parsed.data.amount, parsed.data.status, settings.expenseApprovalThreshold);
+  // A cost that takes the job over its budget always waits for approval
+  // (an authorized exception), whatever its size.
+  const overBudget = attribution.jobId ? await (async () => {
+    const use = await budgetUse(attribution.jobId!);
+    return overBudgetBy(use.budget, committedOf(use), parsed.data.amount);
+  })() : 0;
+  if (overBudget > 0) status = "PENDING_APPROVAL";
   if (status === "PAID") {
     if (!hasPermission(user.grant, "expenses.pay")) return { error: "You can record the expense, but marking it paid needs the \"Mark expenses as paid\" permission -- save it as pending." };
     const auth = checkPaymentAuthorization(parsed.data.amount, settings.paymentAuthorizationThreshold, hasPermission(user.grant, "payments.authorize"));
@@ -198,6 +207,7 @@ export async function createExpenseAction(
     if (status === "PAID") {
       await payoutExpense(tx, created.id, user.id);
     }
+    if (created.jobId) await refreshBudgetAlert(tx, created.jobId, user);
 
     return created;
   });
@@ -304,6 +314,14 @@ export async function approveExpenseAction(id: string) {
   // Maker-checker: whoever recorded the expense can't approve it.
   const self = makerCheckerError(admin.id, expense.createdById, "approve");
   if (self) throw new Error(self);
+  // Over the job's budget: only someone who can authorize payments approves the exception.
+  if (expense.jobId) {
+    const use = await budgetUse(expense.jobId);
+    const over = overBudgetBy(use.budget, committedOf(use), 0);
+    if (over > 0 && !hasPermission(admin.grant, "payments.authorize")) {
+      throw new Error(`This job is ${over.toFixed(2)} over its budget -- someone who can authorize payments has to approve this cost, or a manager raises the budget.`);
+    }
+  }
   // Each role approves up to its own limit; bigger amounts go higher up.
   if (!canApproveAmount(admin.grant, Number(expense.amount))) redirect(`/no-access?need=approval-limit&limit=${admin.grant.approvalLimit ?? ""}`);
 

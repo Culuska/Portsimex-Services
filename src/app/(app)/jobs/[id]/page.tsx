@@ -585,7 +585,11 @@ export default async function JobPage({ params, searchParams }: { params: Promis
             )}
           </Fold>
 
-          <MoneyRequestsCard jobId={job.id} canRequest={hasPermission(me.grant, "expenses.create") && job.status !== "CLOSED" && job.status !== "CANCELLED" && !costsLocked} />
+          <MoneyRequestsCard
+            jobId={job.id}
+            canRequest={hasPermission(me.grant, "expenses.create") && job.status !== "CLOSED" && job.status !== "CANCELLED" && !costsLocked}
+            canSetBudget={hasPermission(me.grant, "jobs.supervise") && job.status !== "CLOSED" && job.status !== "CANCELLED"}
+          />
 
           {/* Costs & billing */}
           <Fold

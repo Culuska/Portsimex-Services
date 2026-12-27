@@ -10,6 +10,8 @@ import ActionForm from "@/components/ActionForm";
 import { fieldClass } from "@/components/field-class";
 import { REQUEST_STATUS_LABELS, settlementOf, type RequestStatus } from "@/lib/expense-request-rules";
 import RequestLines from "../RequestLines";
+import { budgetUse } from "@/lib/budget";
+import { committedOf, overBudgetBy, percentUsed } from "@/lib/budget-rules";
 import {
   cancelExpenseRequestAction,
   closeExpenseRequestAction,
@@ -46,6 +48,7 @@ export default async function ExpenseRequestPage({ params }: { params: Promise<{
       receivedBy: { select: { name: true } },
       verifiedBy: { select: { name: true } },
       closedBy: { select: { name: true } },
+      overBudgetApprovedBy: { select: { name: true } },
     },
   });
   if (!r) notFound();
@@ -60,6 +63,12 @@ export default async function ExpenseRequestPage({ params }: { params: Promise<{
   const payer = hasPermission(me.grant, "expenses.pay");
   const needsMoney = (status === "APPROVED" && payer && !mine) || (status === "VERIFIED" && payer);
   const accounts = needsMoney ? await activeMoneyAccounts() : [];
+  // The job budget, and what the step in front of this person would do to it.
+  const use = await budgetUse(r.job.id);
+  const committed = committedOf(use);
+  const canAuthorize = hasPermission(me.grant, "payments.authorize");
+  const extraNow = status === "SUBMITTED" ? amount : status === "SPENT_SUBMITTED" && diff < 0 ? -diff : 0;
+  const overNow = status === "APPROVED" && r.overBudgetApprovedById ? 0 : overBudgetBy(use.budget, committed, extraNow);
   const categories = mine && status === "RETURNED" ? (await prisma.expenseCategory.findMany({ orderBy: { name: "asc" }, select: { name: true } })).map((c) => c.name) : [];
 
   const timeline: [string, string | null | undefined, Date | null][] = [
@@ -180,6 +189,11 @@ export default async function ExpenseRequestPage({ params }: { params: Promise<{
               {r.paymentReference ? `, ref ${r.paymentReference}` : ""}.{r.verifiedAt ? "" : " Until the receipts are verified this is a staff advance, not a cost."}
             </p>
           )}
+          {r.overBudgetApprovedAt && (
+            <p className="mt-2 rounded-md bg-red-50 p-2 text-xs text-red-800 dark:bg-red-950/40 dark:text-red-300">
+              Over-budget exception approved by {r.overBudgetApprovedBy?.name ?? "—"} on {formatDate(r.overBudgetApprovedAt)}: {r.overBudgetReason}
+            </p>
+          )}
           {status === "CLOSED" && r.settlementAmount !== null && Number(r.settlementAmount) !== 0 && (
             <p className="mt-2 text-xs text-zinc-500">
               Settled: {Number(r.settlementAmount) > 0 ? `${Number(r.settlementAmount).toFixed(2)} returned` : `${(-Number(r.settlementAmount)).toFixed(2)} reimbursed`}.
@@ -189,6 +203,30 @@ export default async function ExpenseRequestPage({ params }: { params: Promise<{
       </div>
     </div>
   );
+
+  // The job budget before / after this step, and the exception reason when it goes over.
+  function BudgetNote() {
+    if (use.budget === null) return <p className="text-xs text-zinc-500">This job has no budget set.</p>;
+    const after = committed + extraNow;
+    return (
+      <div className={`rounded-md p-3 text-sm ${overNow > 0 ? "bg-red-50 text-red-800 dark:bg-red-950/40 dark:text-red-300" : "bg-zinc-50 text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"}`}>
+        <p>
+          Job budget {formatCurrency(use.budget)}: {formatCurrency(committed)} used{extraNow > 0 ? `, ${formatCurrency(after)} after this (${percentUsed(use.budget, after)}%)` : ` (${percentUsed(use.budget, committed)}%)`}.
+        </p>
+        {overNow > 0 &&
+          (canAuthorize ? (
+            <label className="mt-2 flex flex-col gap-1">
+              <span className="font-medium">This goes {formatCurrency(overNow)} over the budget. Reason for the exception:</span>
+              <input name="overBudgetReason" maxLength={500} className={fieldClass} placeholder="e.g. Extra storage days charged by the port" />
+            </label>
+          ) : (
+            <p className="mt-1 font-medium">
+              This goes {formatCurrency(overNow)} over the budget. Someone who can authorize payments has to approve the exception, or a manager raises the job budget.
+            </p>
+          ))}
+      </div>
+    );
+  }
 
   // The one step that is this person's to take now.
   function NextStep() {
@@ -231,6 +269,7 @@ export default async function ExpenseRequestPage({ params }: { params: Promise<{
                 </label>
               </div>
               <textarea name="note" rows={2} maxLength={1000} placeholder="Note (required to return or reject)" className={fieldClass} />
+              <BudgetNote />
             </ActionForm>
           </Card>
         );
@@ -268,6 +307,7 @@ export default async function ExpenseRequestPage({ params }: { params: Promise<{
                 ))}
               </select>
               <input name="paymentReference" maxLength={100} placeholder="Reference / cheque or transaction number (optional)" className={fieldClass} />
+              <BudgetNote />
             </ActionForm>
           </Card>
         );
@@ -337,6 +377,7 @@ export default async function ExpenseRequestPage({ params }: { params: Promise<{
                 </label>
               </div>
               <textarea name="note" rows={2} maxLength={1000} placeholder="Note (required to send back)" className={fieldClass} />
+              {diff < 0 && <BudgetNote />}
             </ActionForm>
           </Card>
         );

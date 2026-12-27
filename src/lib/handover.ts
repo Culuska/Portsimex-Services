@@ -10,6 +10,8 @@ import { handoverChecklist, readServiceCharges, type ChecklistItem } from "@/lib
 import { LEGACY_STAFF_PERMISSIONS, type Permission } from "@/lib/permission-catalog";
 import { serviceForm } from "@/lib/service-forms";
 import { isOpen, type RequestStatus } from "@/lib/expense-request-rules";
+import { budgetUse } from "@/lib/budget";
+import { committedOf, overBudgetBy } from "@/lib/budget-rules";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -82,6 +84,12 @@ export async function jobChecklist(
     ok: openRequests.length === 0,
     detail: openRequests.length ? `${openRequests.map((r) => r.requestNumber).join(", ")} still open` : undefined,
   });
+  // Over budget is shown to Finance (the exceptions were authorized on the way).
+  const use = await budgetUse(jobId, db);
+  if (use.budget !== null) {
+    const over = overBudgetBy(use.budget, committedOf(use), 0);
+    items.push({ key: "budget", kind: "auto", level: "warn", label: "Within budget", ok: over === 0, detail: over > 0 ? `${over.toFixed(2)} over the budget of ${use.budget.toFixed(2)}` : undefined });
+  }
   // Rows the service bills by itself (successful top-ups), as service charges.
   const stored = job.lines.map((l) => ({ data: l.data, status: l.status, amount: l.amount === null ? null : Number(l.amount), reference: l.reference, reversalOfId: l.reversalOfId, reversedBy: !!l.reversedBy }));
   const orderCharges = form?.billableLines ? form.billableLines((job.details ?? {}) as Record<string, string | number | string[] | null>, stored).filter((c) => c.amount > 0).map((c) => ({ description: c.description.slice(0, 200), amount: round2(c.amount) })) : [];

@@ -23,6 +23,8 @@ import { makerCheckerError } from "@/lib/maker-checker";
 import { chargesLocked, type FinanceStatus } from "@/lib/handover-rules";
 import { notify, usersWithPermission } from "@/lib/handover";
 import { postAdvanceSettlement, postStaffAdvance, settleExpenseFromAdvance } from "@/lib/ledger";
+import { budgetUse, refreshBudgetAlert } from "@/lib/budget";
+import { committedOf, exceptionError, overBudgetBy } from "@/lib/budget-rules";
 import { canTake, checkRequestLines, checkSpent, settlementOf, type DraftLine, type RequestStatus, type Step } from "@/lib/expense-request-rules";
 
 type State = { error: string | null };
@@ -200,12 +202,23 @@ export async function decideExpenseRequestAction(id: string, _prev: State, fd: F
     return { error: `${Number(r.amount).toFixed(2)} is above your approval limit${user.grant.approvalLimit !== null ? ` (${user.grant.approvalLimit.toFixed(2)})` : ""} -- a manager with a higher limit has to approve it.` };
   }
   const status = decision === "approve" ? "APPROVED" : decision === "return" ? "RETURNED" : "REJECTED";
+  // Approving commits the money: over the job's budget it needs an authorized exception.
+  let exception: { overBudgetApprovedById: string; overBudgetApprovedAt: Date; overBudgetReason: string } | null = null;
+  let over = 0;
+  if (decision === "approve") {
+    const use = await budgetUse(r.jobId);
+    over = overBudgetBy(use.budget, committedOf(use), Number(r.amount));
+    const reason = text(fd, "overBudgetReason", 500);
+    const e = exceptionError(over, hasPermission(user.grant, "payments.authorize"), reason);
+    if (e) return { error: e };
+    if (over > 0) exception = { overBudgetApprovedById: user.id, overBudgetApprovedAt: new Date(), overBudgetReason: reason };
+  }
 
   const failed = await guarded(async (tx) => {
     // Guarded update: two managers deciding at once can't both win.
     const n = await tx.expenseRequest.updateMany({
       where: { id, status: "SUBMITTED" },
-      data: { status, note: note || null, ...(decision === "approve" ? { approvedById: user.id, approvedAt: new Date() } : {}) },
+      data: { status, note: note || null, ...(decision === "approve" ? { approvedById: user.id, approvedAt: new Date(), ...(exception ?? {}) } : {}) },
     });
     if (n.count !== 1) throw new Error("Someone else just decided this request -- reload the page.");
     await audit(tx, user, {
@@ -215,8 +228,9 @@ export async function decideExpenseRequestAction(id: string, _prev: State, fd: F
       entityId: id,
       reference: r.requestNumber,
       jobId: r.jobId,
-      message: `${r.requestNumber} ${decision === "approve" ? `approved (${Number(r.amount).toFixed(2)})` : decision === "return" ? `returned to the officer: ${note}` : `rejected: ${note}`}.`,
+      message: `${r.requestNumber} ${decision === "approve" ? `approved (${Number(r.amount).toFixed(2)})${exception ? `, ${over.toFixed(2)} over the job budget -- exception: ${exception.overBudgetReason}` : ""}` : decision === "return" ? `returned to the officer: ${note}` : `rejected: ${note}`}.`,
     });
+    if (decision === "approve") await refreshBudgetAlert(tx, r.jobId, user);
     await notify(tx, [r.requestedById], r.jobId, `${r.requestNumber} (${r.job.jobNumber}) was ${decision === "approve" ? "approved -- Finance will pay it" : decision === "return" ? `returned to you: ${note}` : `rejected: ${note}`}.`);
     if (decision === "approve") {
       await notify(tx, (await usersWithPermission("expenses.pay", tx)).filter((u) => u !== r.requestedById && u !== user.id), r.jobId, `${r.requestNumber} (${r.job.jobNumber}) is approved and ready to pay: ${Number(r.amount).toFixed(2)}.`);
@@ -246,12 +260,23 @@ export async function payExpenseRequestAction(id: string, _prev: State, fd: Form
   const paymentMethod = (PAY_METHODS as readonly string[]).includes(m) ? (m as (typeof PAY_METHODS)[number]) : null;
   if (!paidFromId || !paymentMethod) return { error: "Choose the cash box or bank account and how it was paid." };
   const reference = text(fd, "paymentReference", 100) || null;
+  // Re-checked at payment: the budget may have been lowered, or other money
+  // committed, since approval. Without an exception on record, the payer gives one.
+  const use = await budgetUse(r.jobId);
+  const over = overBudgetBy(use.budget, committedOf(use), 0);
+  let exception: { overBudgetApprovedById: string; overBudgetApprovedAt: Date; overBudgetReason: string } | null = null;
+  if (over > 0 && !r.overBudgetApprovedById) {
+    const reason = text(fd, "overBudgetReason", 500);
+    const e = exceptionError(over, hasPermission(user.grant, "payments.authorize"), reason);
+    if (e) return { error: e };
+    exception = { overBudgetApprovedById: user.id, overBudgetApprovedAt: new Date(), overBudgetReason: reason };
+  }
 
   const failed = await guarded(async (tx) => {
     // Guarded: an approved request is paid once.
     const n = await tx.expenseRequest.updateMany({
       where: { id, status: "APPROVED" },
-      data: { status: "PAID", paidById: user.id, paidAt: new Date(), paidFromId, paymentMethod, paymentReference: reference },
+      data: { status: "PAID", paidById: user.id, paidAt: new Date(), paidFromId, paymentMethod, paymentReference: reference, ...(exception ?? {}) },
     });
     if (n.count !== 1) throw new Error("This request was already paid -- reload the page.");
     await postStaffAdvance(tx, id, user.id);
@@ -262,7 +287,7 @@ export async function payExpenseRequestAction(id: string, _prev: State, fd: Form
       entityId: id,
       reference: r.requestNumber,
       jobId: r.jobId,
-      message: `${r.requestNumber}: ${Number(r.amount).toFixed(2)} paid to the officer as a staff advance (${paymentMethod.toLowerCase().replace(/_/g, " ")}${reference ? `, ref ${reference}` : ""}).`,
+      message: `${r.requestNumber}: ${Number(r.amount).toFixed(2)} paid to the officer as a staff advance (${paymentMethod.toLowerCase().replace(/_/g, " ")}${reference ? `, ref ${reference}` : ""})${exception ? `; ${over.toFixed(2)} over the job budget -- exception: ${exception.overBudgetReason}` : ""}.`,
     });
     await notify(tx, [r.requestedById], r.jobId, `${r.requestNumber} (${r.job.jobNumber}): ${Number(r.amount).toFixed(2)} was paid to you -- confirm when you have received it.`);
   });
@@ -377,11 +402,22 @@ export async function verifySpentAction(id: string, _prev: State, fd: FormData):
   if (chargesLocked(r.job.financeStatus as FinanceStatus)) return { error: "Finance holds this job -- ask Finance to return it before adding these costs." };
   const spent = r.lines.reduce((s, l) => s + Number(l.actualAmount ?? 0), 0);
   const diff = settlementOf(Number(r.amount), spent);
+  // An overspend is money paid beyond what was approved: over the budget it
+  // needs an authorized exception, like any other payment.
+  let exception: { overBudgetApprovedById: string; overBudgetApprovedAt: Date; overBudgetReason: string } | null = null;
+  if (diff < 0) {
+    const use = await budgetUse(r.jobId);
+    const over = overBudgetBy(use.budget, committedOf(use), -diff);
+    const reason = text(fd, "overBudgetReason", 500);
+    const e = exceptionError(over, hasPermission(user.grant, "payments.authorize"), reason);
+    if (e) return { error: e };
+    if (over > 0) exception = { overBudgetApprovedById: user.id, overBudgetApprovedAt: new Date(), overBudgetReason: reason };
+  }
 
   const failed = await guarded(async (tx) => {
     const n = await tx.expenseRequest.updateMany({
       where: { id, status: "SPENT_SUBMITTED" },
-      data: { status: diff === 0 ? "CLOSED" : "VERIFIED", verifiedById: user.id, verifiedAt: new Date(), ...(diff === 0 ? { settlementAmount: 0, closedById: user.id, closedAt: new Date() } : {}) },
+      data: { status: diff === 0 ? "CLOSED" : "VERIFIED", verifiedById: user.id, verifiedAt: new Date(), ...(diff === 0 ? { settlementAmount: 0, closedById: user.id, closedAt: new Date() } : {}), ...(exception ?? {}) },
     });
     if (n.count !== 1) throw new Error("This request changed -- reload the page.");
     // Each spent line becomes a cost on the job, paid from the advance.
@@ -423,6 +459,8 @@ export async function verifySpentAction(id: string, _prev: State, fd: FormData):
       jobId: r.jobId,
       message: `${r.requestNumber}: receipts verified, ${spent.toFixed(2)} recorded as costs on ${r.job.jobNumber}${diff === 0 ? "; advance fully used and closed" : diff > 0 ? `; ${diff.toFixed(2)} to be returned by the officer` : `; ${(-diff).toFixed(2)} to reimburse to the officer`}.`,
     });
+    // Advances become actual costs: usage can go up (overspend) or down.
+    await refreshBudgetAlert(tx, r.jobId, user);
     if (diff !== 0) {
       await notify(tx, (await usersWithPermission("expenses.pay", tx)).filter((u) => u !== r.requestedById), r.jobId, `${r.requestNumber} (${r.job.jobNumber}): ${diff > 0 ? `${diff.toFixed(2)} to collect back from the officer` : `${(-diff).toFixed(2)} to reimburse to the officer`}.`);
     }
