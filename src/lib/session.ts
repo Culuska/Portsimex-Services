@@ -187,6 +187,16 @@ export async function requireVendor(vendorClientId?: string) {
   return { ...user, vendorClientId: effectiveClientId };
 }
 
+/**
+ * A customer's portal login, with the one customer company it belongs to.
+ * Every portal query is filtered by this clientId -- nothing else.
+ */
+export async function requireCustomer() {
+  const user = await requireRole("CUSTOMER");
+  if (user.role !== "CUSTOMER" || !user.vendorClientId) redirect("/no-access");
+  return { ...user, clientId: user.vendorClientId };
+}
+
 export async function requireLogisticsStaff() {
   return requireRole("LOGISTICS_STAFF");
 }

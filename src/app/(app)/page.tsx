@@ -23,6 +23,7 @@ const ROLE_HOME: Record<string, string> = {
   MINISTRY_OFFICER: "/ministry",
   MINISTRY_REGISTRAR: "/ministries",
   LOGISTICS_STAFF: "/deliveries",
+  CUSTOMER: "/portal",
 };
 
 export default async function DashboardPage() {

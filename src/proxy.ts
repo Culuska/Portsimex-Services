@@ -13,6 +13,8 @@ const ROLE_HOME: Record<string, string> = {
   MINISTRY_OFFICER: "/ministry",
   MINISTRY_REGISTRAR: "/ministries",
   LOGISTICS_STAFF: "/deliveries",
+  // Customers only ever see their own portal.
+  CUSTOMER: "/portal",
 };
 // /files checks access to each file itself (vendors and ministry officers open their own documents).
 const ALWAYS_ALLOWED_PREFIXES = ["/files/", "/notifications", "/login", "/account", "/change-password", "/no-access", "/verify-email"];

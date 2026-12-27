@@ -27,8 +27,8 @@ function assertScopeForRole(data: { role: string; ministryId?: string; vendorCli
   if ((data.role === "MINISTRY_OFFICER" || data.role === "MINISTRY_REGISTRAR") && !data.ministryId) {
     return "Select a ministry for this role";
   }
-  if (data.role === "VENDOR" && !data.vendorClientId) {
-    return "Select a vendor company for this role";
+  if ((data.role === "VENDOR" || data.role === "CUSTOMER") && !data.vendorClientId) {
+    return data.role === "CUSTOMER" ? "Select the customer company for this portal login" : "Select a vendor company for this role";
   }
   return null;
 }

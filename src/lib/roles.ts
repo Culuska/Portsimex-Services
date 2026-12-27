@@ -6,6 +6,8 @@ export const ROLES = [
   "MINISTRY_OFFICER",
   "VENDOR",
   "LOGISTICS_STAFF",
+  // A customer's own portal login (see /portal); never part of the internal app.
+  "CUSTOMER",
 ] as const;
 
 export type Role = (typeof ROLES)[number];

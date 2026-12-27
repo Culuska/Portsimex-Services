@@ -13,6 +13,7 @@ const ROLE_LABELS: Record<string, string> = {
   MINISTRY_OFFICER: "Ministry Officer",
   VENDOR: "Vendor",
   LOGISTICS_STAFF: "Logistics Staff",
+  CUSTOMER: "Customer (portal only -- give access from the customer page)",
 };
 
 const ROLE_PERMISSIONS: Record<string, string> = {

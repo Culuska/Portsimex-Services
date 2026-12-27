@@ -20,6 +20,8 @@ import { fieldClass } from "@/components/field-class";
 import SimpleActionButton from "@/components/SimpleActionButton";
 import { hasPermission } from "@/lib/permission-catalog";
 import { RatesCard } from "./RatesCard";
+import { PortalAccessCard } from "./PortalAccessCard";
+import { isSuperAdmin } from "@/lib/roles";
 
 export default async function ClientDetailPage({
   params,
@@ -226,6 +228,7 @@ export default async function ClientDetailPage({
         </Card>
       </div>
 
+      <PortalAccessCard clientId={client.id} canManage={isSuperAdmin(viewer.role)} />
       <RatesCard clientId={client.id} userId={viewer.id} canAdd={hasPermission(viewer.grant, "clients.manage") || hasPermission(viewer.grant, "quotes.manage")} canApprove={hasPermission(viewer.grant, "requests.approve")} />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

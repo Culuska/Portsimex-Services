@@ -18,6 +18,9 @@ enum Role {
   MINISTRY_OFFICER
   VENDOR
   LOGISTICS_STAFF
+  // A customer's own login to the customer portal (/portal only), tied to
+  // one customer company through vendorClientId.
+  CUSTOMER
 }
 
 enum ShipmentType {

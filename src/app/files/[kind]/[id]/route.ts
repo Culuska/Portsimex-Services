@@ -33,8 +33,14 @@ async function resolve(user: User, kind: string, id: string): Promise<{ url: str
       return { url: l.fileUrl, name: l.fileName ?? `${l.kind.toLowerCase()}-document`, jobId: l.jobId, sensitive: true };
     }
     case "job-document": {
-      const d = await prisma.jobDocument.findUnique({ where: { id }, select: { fileUrl: true, fileName: true, name: true, jobId: true } });
-      if (!d?.fileUrl || !hasPermission(user.grant, "jobs.view") || !(await jobVisible(user, d.jobId))) return null;
+      const d = await prisma.jobDocument.findUnique({ where: { id }, select: { fileUrl: true, fileName: true, name: true, jobId: true, isOutput: true, received: true, job: { select: { clientId: true } } } });
+      if (!d?.fileUrl) return null;
+      // Customers (portal): only official output documents of their own jobs.
+      if (user.role === "CUSTOMER") {
+        if (!user.vendorClientId || d.job.clientId !== user.vendorClientId || !d.isOutput || !d.received) return null;
+        return { url: d.fileUrl, name: d.fileName ?? d.name, jobId: d.jobId };
+      }
+      if (!hasPermission(user.grant, "jobs.view") || !(await jobVisible(user, d.jobId))) return null;
       return { url: d.fileUrl, name: d.fileName ?? d.name, jobId: d.jobId };
     }
     case "expense-receipt": {
