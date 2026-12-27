@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_SERVICE_CATALOG } from "@/lib/service-templates";
+import { ensureServiceForms } from "@/lib/service-forms/server";
 
 // Seeds the default service catalog the first time it's needed (empty
 // table only), so production gets it without a manual step. After that
@@ -7,7 +8,8 @@ import { DEFAULT_SERVICE_CATALOG } from "@/lib/service-templates";
 // services from the Service Catalog page.
 export async function ensureServiceCatalog() {
   const count = await prisma.serviceDefinition.count();
-  if (count > 0) return;
+  // The service-specific order forms are added once, switched OFF.
+  if (count > 0) return ensureServiceForms();
   await prisma.serviceDefinition.createMany({
     data: DEFAULT_SERVICE_CATALOG.map((s, i) => ({
       code: s.code,
@@ -25,6 +27,7 @@ export async function ensureServiceCatalog() {
     })),
     skipDuplicates: true,
   });
+  await ensureServiceForms();
 }
 
 export async function activeServices() {

@@ -32,7 +32,24 @@ const serviceSchema = z.object({
   documents: z.string(),
   tasks: z.string(),
   fields: z.string(),
+  handlingProfileId: z.string(),
+  handoverChecks: z.string(),
 });
+
+function checksFromLines(text: string) {
+  const seen = new Set<string>();
+  return text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 20)
+    .flatMap((label) => {
+      const key = "svc_" + label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40);
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [{ key, label: label.slice(0, 200) }];
+    });
+}
 
 export async function saveServiceAction(
   id: string | null,
@@ -53,6 +70,8 @@ export async function saveServiceAction(
     documents: formData.get("documents") ?? "",
     tasks: formData.get("tasks") ?? "",
     fields: formData.get("fields") ?? "",
+    handlingProfileId: formData.get("handlingProfileId") ?? "",
+    handoverChecks: formData.get("handoverChecks") ?? "",
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input" };
   const d = parsed.data;
@@ -72,8 +91,14 @@ export async function saveServiceAction(
     documents: documentsFromLines(d.documents),
     tasks: tasksFromLines(d.tasks),
     fields: fieldsFromLines(d.fields),
+    handlingProfileId: d.handlingProfileId || null,
+    handoverChecks: checksFromLines(d.handoverChecks),
   };
+  if (d.handlingProfileId && !(await prisma.accessProfile.findUnique({ where: { id: d.handlingProfileId } }))) return { error: "That role no longer exists." };
 
+  // A service with an order form keeps its code: the form is tied to it.
+  const current = id ? await prisma.serviceDefinition.findUnique({ where: { id }, select: { code: true, formKey: true } }) : null;
+  if (current?.formKey && current.code !== d.code) return { error: `This service's code (${current.code}) is fixed: its order form depends on it.` };
   const clash = await prisma.serviceDefinition.findUnique({ where: { code: d.code } });
   if (clash && clash.id !== id) return { error: `Code ${d.code} is already used by "${clash.name}".` };
 

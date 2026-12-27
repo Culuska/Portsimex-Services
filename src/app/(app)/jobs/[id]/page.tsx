@@ -25,6 +25,9 @@ import { expiryState } from "@/lib/reminder-rules";
 import SubmissionsCard from "./SubmissionsCard";
 import { HandoverCard } from "./HandoverCard";
 import { HandlingCard } from "./HandlingCard";
+import { OrderCard } from "./OrderCard";
+import { serviceForm } from "@/lib/service-forms";
+import { optionLists } from "@/lib/service-forms/server";
 import { chargeCatalog } from "@/lib/charges";
 import { CHARGE_GROUP_LABELS, chargeGroupsFor, type ChargeGroup } from "@/lib/charge-rules";
 import { chargesLocked, chargesLockedMessage } from "@/lib/handover-rules";
@@ -112,6 +115,10 @@ export default async function JobPage({ params, searchParams }: { params: Promis
   const financeStatus = job.financeStatus as FinanceStatus;
   const pendingServiceCharges = canInvoice(financeStatus) ? await unbilledServiceCharges(job.id) : null;
   const costsLocked = chargesLocked(financeStatus) && !isFinance;
+  const orderForm = serviceForm(job.service.formKey);
+  const [orderLines, lists] = orderForm
+    ? await Promise.all([prisma.jobLine.findMany({ where: { jobId: job.id }, orderBy: { position: "asc" }, include: { reversedBy: { select: { id: true } } } }), optionLists()])
+    : [[], {}];
   const catalog = job.status !== "CLOSED" && job.status !== "CANCELLED" && !costsLocked ? await chargeCatalog() : [];
   const fin = financialsOf(job);
   const details = detailsOf(job.details);
@@ -414,6 +421,17 @@ export default async function JobPage({ params, searchParams }: { params: Promis
               })}
             </ol>
           </Card>
+
+          {orderForm && (
+            <OrderCard
+              jobId={job.id}
+              form={orderForm}
+              details={details}
+              lines={orderLines}
+              canEdit={hasPermission(me.grant, "jobs.manage") && job.status !== "CLOSED" && job.status !== "CANCELLED" && !chargesLocked(financeStatus)}
+              lists={lists}
+            />
+          )}
 
           {freightKind && freightMode && <HandlingCard jobId={job.id} mode={freightMode} canEdit={canWork || (job.status === "COMPLETED" && !costsLocked && hasPermission(me.grant, "jobs.manage"))} />}
 

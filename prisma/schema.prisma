@@ -387,6 +387,7 @@ model User {
   submittedHandovers      FinanceHandover[] @relation("HandoverSubmittedBy")
   reviewedHandovers       FinanceHandover[] @relation("HandoverReviewedBy")
   returnedHandovers       FinanceHandover[] @relation("HandoverReturnedTo")
+  createdJobLines         JobLine[]         @relation("JobLineCreatedBy")
 
   @@map("users")
 }
@@ -1192,6 +1193,16 @@ model ServiceDefinition {
   // processed + failed before the job can be completed.
   reconcileQuantities Boolean @default(false)
 
+  // Which of the service-specific order forms this service uses (IMPORT,
+  // EXPORT, TRANSPORT, EXPEDITION, IMMIGRATION, MEV, TOPUP, SIM,
+  // CAR_RENTAL); null = the generic form.
+  formKey           String?
+  // The access role that normally handles this service's jobs.
+  handlingProfile   AccessProfile? @relation(fields: [handlingProfileId], references: [id], onDelete: SetNull)
+  handlingProfileId String?
+  // Extra ticks Operations confirms before sending to Finance: [{ key, label }].
+  handoverChecks    Json           @default("[]")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1199,6 +1210,69 @@ model ServiceDefinition {
   requestLines ServiceRequestLine[]
 
   @@map("service_definitions")
+}
+
+enum JobLineKind {
+  PASSPORT
+  APPLICANT
+  PASSENGER
+  TOPUP
+  SIM
+  VEHICLE
+}
+
+// Repeating rows on a job, for the service forms: MEV passports,
+// immigration applicants, expedition passengers, top-up transactions, SIM
+// lines, rental / transport vehicles. Fields of each kind live in data;
+// status, reference and amount are columns because Finance checks them.
+// A top-up reversal is a new row pointing at the original, which is never
+// changed. Uploaded passport / ID / licence copies are private files.
+model JobLine {
+  id        String      @id @default(cuid())
+  kind      JobLineKind
+  position  Int         @default(0)
+  data      Json        @default("{}")
+  // e.g. PENDING / SUCCESS / FAILED (top-up), RECEIVED / SUBMITTED /
+  // APPROVED / REFUSED / RETURNED (passport), ACTIVE (SIM).
+  status    String?
+  // Transaction ID, passport number, ICCID, vehicle plate ...
+  reference String?
+  amount    Decimal?    @db.Decimal(12, 2)
+  currency  String?
+  fileUrl   String?
+  fileName  String?
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  job   Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  jobId String
+
+  reversalOf   JobLine? @relation("JobLineReversal", fields: [reversalOfId], references: [id])
+  reversalOfId String?  @unique
+  reversedBy   JobLine? @relation("JobLineReversal")
+
+  createdBy   User?   @relation("JobLineCreatedBy", fields: [createdById], references: [id])
+  createdById String?
+
+  @@index([jobId, kind])
+  @@map("job_lines")
+}
+
+// Editable dropdown lists for the service forms (operators, data bundles,
+// vehicle types, visa validity, durations, arrival points ...).
+model OptionListItem {
+  id        String   @id @default(cuid())
+  listKey   String
+  value     String
+  label     String
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([listKey, value])
+  @@index([listKey, active])
+  @@map("option_list_items")
 }
 
 model ServiceRequest {
@@ -1307,6 +1381,7 @@ model Job {
   financeStatus    FinanceStatus     @default(NOT_SUBMITTED)
   financeHandovers FinanceHandover[]
   handling         HandlingRecord[]
+  lines            JobLine[]
 
   @@index([clientId, status])
   @@index([serviceId, status])
@@ -1734,7 +1809,8 @@ model AccessProfile {
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
-  users User[]
+  users           User[]
+  handlesServices ServiceDefinition[]
 
   @@map("access_profiles")
 }

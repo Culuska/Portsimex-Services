@@ -5,6 +5,7 @@ import { canAccessJob, hasPermission } from "@/lib/permission-catalog";
 import { canActOnMinistryStep, canViewVendorShipment } from "@/lib/permissions";
 import { isFullAccessRole } from "@/lib/roles";
 import { readStoredFile } from "@/lib/blob";
+import { audit } from "@/lib/audit";
 
 type User = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
 
@@ -23,12 +24,18 @@ async function jobVisible(user: User, jobId: string | null) {
 }
 
 /** The stored file of a record, if this user may see that record. */
-async function resolve(user: User, kind: string, id: string): Promise<{ url: string; name: string } | null> {
+async function resolve(user: User, kind: string, id: string): Promise<{ url: string; name: string; jobId?: string | null; sensitive?: boolean } | null> {
   switch (kind) {
+    // Passport / ID / licence copies on a service order row: same access as the job.
+    case "job-line": {
+      const l = await prisma.jobLine.findUnique({ where: { id }, select: { fileUrl: true, fileName: true, jobId: true, kind: true } });
+      if (!l?.fileUrl || !hasPermission(user.grant, "jobs.view") || !(await jobVisible(user, l.jobId))) return null;
+      return { url: l.fileUrl, name: l.fileName ?? `${l.kind.toLowerCase()}-document`, jobId: l.jobId, sensitive: true };
+    }
     case "job-document": {
       const d = await prisma.jobDocument.findUnique({ where: { id }, select: { fileUrl: true, fileName: true, name: true, jobId: true } });
       if (!d?.fileUrl || !hasPermission(user.grant, "jobs.view") || !(await jobVisible(user, d.jobId))) return null;
-      return { url: d.fileUrl, name: d.fileName ?? d.name };
+      return { url: d.fileUrl, name: d.fileName ?? d.name, jobId: d.jobId };
     }
     case "expense-receipt": {
       const e = await prisma.expense.findUnique({ where: { id }, select: { receiptUrl: true, receiptName: true, jobId: true } });
@@ -70,6 +77,15 @@ export async function GET(_req: Request, { params }: { params: Promise<{ kind: s
   if (!target) return new NextResponse("File not found, or you don't have access to it.", { status: 404 });
   const file = await readStoredFile(target.url);
   if (!file) return new NextResponse("The file could not be read from storage.", { status: 404 });
+  // Every document opened is recorded in the history log (who, which file, when).
+  await audit(prisma, user, {
+    action: target.sensitive ? "SENSITIVE_DOCUMENT_VIEWED" : "DOCUMENT_VIEWED",
+    module: "Documents",
+    entityType: kind,
+    entityId: id,
+    jobId: target.jobId ?? null,
+    message: `${user.name} opened ${target.sensitive ? "the private document" : "the file"} "${target.name}".`,
+  }).catch(() => {});
   const safeName = target.name.replace(/["\\\r\n]/g, "_");
   return new NextResponse(file.stream, {
     headers: {

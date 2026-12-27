@@ -23,6 +23,9 @@ const SERVICE_KINDS: Record<string, FreightKind> = {
   FREIGHT_FORWARDING: "IMPORT",
   EXPORT_LOGISTICS: "EXPORT",
   CUSTOMS_CLEARANCE: "CLEARANCE",
+  // Service-specific order forms
+  IMPORT: "IMPORT",
+  EXPORT: "EXPORT",
 };
 
 export function freightKindOf(serviceCode: string): FreightKind | null {

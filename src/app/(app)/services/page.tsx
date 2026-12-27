@@ -19,7 +19,7 @@ export default async function ServicesPage() {
     <div>
       <PageHeader
         title="Service Catalog"
-        description="Every service the company offers, with its workflow, document checklist, tasks and turnaround time"
+        description="Every service the company offers, with its workflow, document checklist, tasks and turnaround time. Services marked Order form have their own order questions; switch one on from its page."
         action={<ButtonLink href="/services/new">New service</ButtonLink>}
       />
       <div className="flex flex-col gap-6">
@@ -50,14 +50,17 @@ export default async function ServicesPage() {
                         <Link href={`/services/${s.id}`} className="font-medium text-zinc-900 hover:underline dark:text-zinc-50">
                           {s.name}
                         </Link>
-                        <p className="text-xs text-zinc-500">{s.code}</p>
+                        <p className="text-xs text-zinc-500">
+                          {s.code}
+                          {s.formKey && <span className="ml-2 rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-semibold text-brand-800 dark:bg-brand-900/40 dark:text-brand-300">Order form</span>}
+                        </p>
                       </td>
                       <td className="px-4 py-2 font-mono text-xs text-zinc-500">JOB-{s.jobPrefix}</td>
                       <td className="px-4 py-2 text-zinc-500">{s.slaDays === null ? "—" : s.slaDays === 0 ? "Same day" : `${s.slaDays} days`}</td>
                       <td className="px-4 py-2 text-zinc-500">{parseStages(s.stages).length}</td>
                       <td className="px-4 py-2 text-zinc-500">{parseDocuments(s.documents).length}</td>
                       <td className="px-4 py-2 text-zinc-500">{countFor.get(s.id) ?? 0}</td>
-                      <td className="px-4 py-2"><Badge status={s.active ? "ACTIVE" : "INACTIVE"} /></td>
+                      <td className="px-4 py-2"><Badge status={s.active ? "ON" : "OFF"} /></td>
                     </tr>
                   ))}
                 </tbody>

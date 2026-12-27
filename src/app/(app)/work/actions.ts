@@ -17,6 +17,10 @@ import { customerBlock, openJobsForRequest } from "@/lib/requests";
 import { applyFreightRoute } from "@/lib/workflow";
 import { FREIGHT_MODE_LABELS, freightKindOf, type FreightMode } from "@/lib/freight-procedures";
 import { canHaveLinkedExemption, isExemptionService } from "@/lib/exemption-procedure";
+import { serviceForm } from "@/lib/service-forms";
+import { parseServiceForm, readFormData, summarizeOrder } from "@/lib/service-forms/engine";
+import { applyOrderToNewJob, optionLists, saveRequestOrder, type OrderPayload } from "@/lib/service-forms/server";
+import { isFreightMode } from "@/lib/freight-procedures";
 
 type State = { error: string | null };
 
@@ -54,10 +58,21 @@ export async function createWorkAction(_prev: State, formData: FormData): Promis
   const blocked = await customerBlock(prisma, client.id);
   if (blocked) return { error: blocked };
   if (!service?.active) return { error: "That service is no longer offered." };
+  // Service-specific order form (Import, Export, MEV ...): parsed and checked
+  // by the shared engine; hidden fields are dropped there.
+  const form = serviceForm(service.formKey);
+  let order: OrderPayload | null = null;
+  if (form) {
+    const { input, rows } = readFormData(form, formData, Math.min(Number(formData.get("lineCount") ?? 0) || 0, 200));
+    const parsedForm = parseServiceForm(form, input, rows, await optionLists());
+    if (parsedForm.errors.length) return { error: parsedForm.errors.slice(0, 4).join(" ") };
+    order = { details: parsedForm.details, lines: parsedForm.lines };
+  }
   const kind = freightKindOf(service.code);
-  if (kind && !d.mode) return { error: "Choose Airport or Seaport -- it decides the steps and documents." };
-  const mode = kind && d.mode ? (d.mode as FreightMode) : null;
-  const wantsExemption = d.exemption && canHaveLinkedExemption(service.category) && !isExemptionService(service.code);
+  if (kind && !form && !d.mode) return { error: "Choose Airport or Seaport -- it decides the steps and documents." };
+  const formMode = order && isFreightMode(order.details.mode) ? order.details.mode : null;
+  const mode = form ? formMode : kind && d.mode ? (d.mode as FreightMode) : null;
+  const wantsExemption = (form ? order?.details.dutyExemption === "yes" : d.exemption) && canHaveLinkedExemption(service.category) && !isExemptionService(service.code);
   const exemption = wantsExemption ? await prisma.serviceDefinition.findFirst({ where: { code: "TAX_EXEMPTION", active: true } }) : null;
   if (wantsExemption && !exemption) return { error: "The Tax Exemption service is switched off in the service catalog." };
   const requiredBy = d.requiredBy ? new Date(d.requiredBy) : null;
@@ -89,11 +104,23 @@ export async function createWorkAction(_prev: State, formData: FormData): Promis
       reference: requestNumber,
       message: `New work for ${client.name}: ${service.name}${exemption ? " + duty exemption" : ""}${mode ? ` (${FREIGHT_MODE_LABELS[mode]})` : ""}${approveNow ? " -- job opened" : " -- waiting for a manager"}.`,
     });
-    if (!approveNow) return { srId: sr.id, jobId: null as string | null };
+    if (!approveNow) {
+      // Kept on the request until a manager approves and the job opens.
+      if (order) {
+        const line = await tx.serviceRequestLine.findFirstOrThrow({ where: { serviceRequestId: sr.id, serviceId: service.id } });
+        const kept = await saveRequestOrder(tx, line.id, order);
+        // Before the order-details database update: keep it readable on the request instead.
+        if (!kept && form) await tx.serviceRequest.update({ where: { id: sr.id }, data: { description: `${description}\n\nOrder details:\n${summarizeOrder(form, order)}` } });
+      }
+      return { srId: sr.id, jobId: null as string | null };
+    }
 
     const jobs = await openJobsForRequest(tx, user, sr.id);
     const main = jobs.find((j) => j.serviceId === service.id) ?? jobs[0];
-    if (main && mode && kind) {
+    if (main && order) {
+      // A manager's order goes straight onto the job (with the Sea / Air procedure).
+      await applyOrderToNewJob(tx, main.id, order, user.id);
+    } else if (main && mode && kind) {
       const full = await tx.job.findUniqueOrThrow({ where: { id: main.id }, include: { stages: true, documents: true, tasks: true, service: true } });
       await applyFreightRoute(tx, full, kind, mode, new Date());
       await audit(tx, user, {

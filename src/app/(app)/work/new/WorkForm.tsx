@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { createWorkAction } from "../actions";
+import ServiceFormFields, { type ClientFormSpec } from "@/components/ServiceFormFields";
 
-type Service = { id: string; name: string; group: string; freight: boolean; cargo: boolean };
+type Service = { id: string; name: string; group: string; freight: boolean; cargo: boolean; form: ClientFormSpec | null };
 
 const input =
   "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500 dark:border-zinc-700 dark:bg-zinc-900";
@@ -28,6 +29,7 @@ export default function WorkForm({
   clients,
   services,
   hasExemptionService,
+  lists,
   users,
   meId,
   approveNow,
@@ -36,6 +38,7 @@ export default function WorkForm({
   clients: { id: string; name: string }[];
   services: Service[];
   hasExemptionService: boolean;
+  lists: Record<string, string[]>;
   users: { id: string; name: string }[];
   meId: string;
   approveNow: boolean;
@@ -94,7 +97,13 @@ export default function WorkForm({
         </select>
       </Step>
 
-      {service?.freight && (
+      {service?.form && (
+        <Step n={n++} title="Order details" hint="Fields appear as your answers need them. Only what is shown is saved." done={false}>
+          <ServiceFormFields key={service.id} spec={service.form} lists={lists} />
+        </Step>
+      )}
+
+      {service?.freight && !service.form && (
         <Step n={n++} title="Airport or Seaport?" hint="Loads the right steps and documents for the route." done={!!mode}>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {[
@@ -118,7 +127,7 @@ export default function WorkForm({
         </Step>
       )}
 
-      {service?.cargo && hasExemptionService && (
+      {service?.cargo && hasExemptionService && !service.form && (
         <Step n={n++} title="Duty / tax exemption?" done={true}>
           <label className="flex items-start gap-2 text-sm text-zinc-700 dark:text-zinc-300">
             <input type="checkbox" name="exemption" className="mt-0.5 h-4 w-4 accent-brand-600" />

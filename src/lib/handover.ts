@@ -8,6 +8,7 @@ import { freightKindOf } from "@/lib/freight-procedures";
 import { isExemptionService } from "@/lib/exemption-procedure";
 import { handoverChecklist, readServiceCharges, type ChecklistItem } from "@/lib/handover-rules";
 import { LEGACY_STAFF_PERMISSIONS, type Permission } from "@/lib/permission-catalog";
+import { serviceForm } from "@/lib/service-forms";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -30,7 +31,9 @@ export async function jobChecklist(jobId: string, db: Db = prisma): Promise<{ it
     where: { id: jobId },
     select: {
       status: true,
-      service: { select: { code: true, category: true } },
+      service: { select: { code: true, category: true, formKey: true, handoverChecks: true } },
+      details: true,
+      lines: { select: { data: true, status: true, reversalOfId: true, reversedBy: { select: { id: true } } } },
       documents: { select: { name: true, required: true, isOutput: true, received: true, waived: true } },
       expenses: {
         select: {
@@ -56,6 +59,17 @@ export async function jobChecklist(jobId: string, db: Db = prisma): Promise<{ it
     paidCostsWithoutReceipt: live.filter((e) => e.status === "PAID" && !e.receiptUrl).length,
     costCount: live.length,
   });
+  // The service's own rules (e.g. every MEV passport decided and returned)
+  // and the extra ticks set in Settings -> Services & procedures.
+  const form = serviceForm(job.service.formKey);
+  if (form?.handoverBlockers) {
+    const reasons = form.handoverBlockers((job.details ?? {}) as Record<string, string | number | string[] | null>, job.lines.map((l) => ({ data: l.data, status: l.status, reversalOfId: l.reversalOfId, reversedBy: !!l.reversedBy })));
+    items.push({ key: "service_rules", kind: "auto", level: "block", label: `${form.name}: order complete`, ok: reasons.length === 0, detail: reasons.length ? reasons.join("; ") : undefined });
+  }
+  const extra = Array.isArray(job.service.handoverChecks) ? (job.service.handoverChecks as { key?: unknown; label?: unknown }[]) : [];
+  for (const c of extra) {
+    if (typeof c?.key === "string" && typeof c?.label === "string" && !items.some((i) => i.key === c.key)) items.push({ key: c.key, kind: "confirm", label: c.label });
+  }
   const costTotal = live.reduce((s, e) => s + Number(e.amount), 0);
   // What will be re-charged to the customer, not counting what is already billed.
   const billingTotal = live

@@ -18,6 +18,7 @@ export type PlanRow = { table: string; what: string; related: string; files?: st
 export const CLEAR_TABLES: PlanRow[] = [
   // Finance handover, handling and job detail (all hang off jobs)
   { table: "finance_handovers", what: "Operations → Finance handover rounds", related: "jobs, users" },
+  { table: "job_lines", what: "Order rows: passports, passengers, top-ups, SIMs, vehicles", related: "jobs, users", files: "fileUrl (private storage)" },
   { table: "handling_records", what: "Airport / seaport handling (ARIMAS, ALPERAK)", related: "jobs, vendors" },
   { table: "job_follow_ups", what: "Government case follow-ups", related: "job_submissions" },
   { table: "job_submissions", what: "Government case submissions", related: "jobs, government_agencies" },
@@ -67,6 +68,7 @@ export const KEEP_TABLES: PlanRow[] = [
   { table: "client_follow_ups", what: "Customer follow-up reminders", related: "clients" },
   { table: "vendors", what: "Supplier profiles (incl. ARIMAS, ALPERAK)", related: "" },
   { table: "charge_types", what: "Charges & prices", related: "vendors" },
+  { table: "option_list_items", what: "Dropdown lists (operators, vehicle types ...)", related: "" },
   { table: "service_definitions", what: "Service catalog, procedures, document lists", related: "" },
   { table: "government_agencies", what: "Government offices", related: "" },
   { table: "ministries", what: "Ministries list", related: "" },
@@ -127,7 +129,8 @@ export async function freshStartReport(db: Db): Promise<FreshStartReport> {
     `SELECT (SELECT count(*) FROM job_documents WHERE "fileUrl" IS NOT NULL)
           + (SELECT count(*) FROM expenses WHERE "receiptUrl" IS NOT NULL)
           + (SELECT count(*) FROM supplier_bills WHERE "attachmentUrl" IS NOT NULL)
-          + (SELECT count(*) FROM clearance_document_versions WHERE "fileUrl" IS NOT NULL) AS n`,
+          + (SELECT count(*) FROM clearance_document_versions WHERE "fileUrl" IS NOT NULL)
+          + (SELECT count(*) FROM job_lines WHERE "fileUrl" IS NOT NULL) AS n`,
   );
   const counters = (await db.$queryRawUnsafe<{ key: string; value: number }[]>(`SELECT key, value FROM document_counters ORDER BY key`)).map((c) => ({ key: c.key, value: Number(c.value) }));
   for (const seq of NUMBER_SEQUENCES) {
@@ -161,7 +164,8 @@ export async function filesToDelete(db: Db): Promise<string[]> {
     `SELECT "fileUrl" AS url FROM job_documents WHERE "fileUrl" IS NOT NULL
      UNION SELECT "receiptUrl" FROM expenses WHERE "receiptUrl" IS NOT NULL
      UNION SELECT "attachmentUrl" FROM supplier_bills WHERE "attachmentUrl" IS NOT NULL
-     UNION SELECT "fileUrl" FROM clearance_document_versions WHERE "fileUrl" IS NOT NULL`,
+     UNION SELECT "fileUrl" FROM clearance_document_versions WHERE "fileUrl" IS NOT NULL
+     UNION SELECT "fileUrl" FROM job_lines WHERE "fileUrl" IS NOT NULL`,
   );
   return rows.map((r) => r.url);
 }

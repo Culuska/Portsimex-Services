@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { canHaveLinkedExemption, isExemptionService, linkedExemptionNumber } from "@/lib/exemption-procedure";
 import { createJob, syncServiceRequestStatus } from "@/lib/jobs";
+import { applyOrderToNewJob, readRequestOrder } from "@/lib/service-forms/server";
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
@@ -42,6 +43,9 @@ export async function openJobsForRequest(tx: Tx, user: { id: string; name?: stri
       estimatedCost: count === 1 && sr.estimatedCost ? Number(sr.estimatedCost) : null,
     });
     created.push(job);
+    // Order details typed on the request (service-specific form).
+    const order = line.service.formKey ? await readRequestOrder(tx, line.id) : null;
+    if (order) await applyOrderToNewJob(tx, job.id, order, user.id);
     if (canHaveLinkedExemption(line.service.category)) operations.push(job);
   }
   await syncServiceRequestStatus(tx, sr.id);

@@ -12,9 +12,17 @@ const lbl = "text-sm font-medium text-zinc-700 dark:text-zinc-300";
 export default function ServiceForm({
   action,
   defaults,
+  profiles = [],
+  formName,
 }: {
   action: (s: State, f: FormData) => Promise<State>;
+  /** Access roles a service can be handled by. */
+  profiles?: { id: string; name: string }[];
+  /** Set when the service uses a service-specific order form. */
+  formName?: string | null;
   defaults: {
+    handlingProfileId?: string | null;
+    handoverChecks?: string;
     name: string;
     code: string;
     category: string;
@@ -83,16 +91,43 @@ export default function ServiceForm({
         help={'One per line. Add "| N" to make the task due N days after the job starts.'}
         value={defaults.tasks}
       />
+      {formName ? (
+        <p className="rounded-md bg-brand-50 px-3 py-2 text-sm text-brand-900 dark:bg-brand-950/40 dark:text-brand-200">
+          This service uses the <span className="font-semibold">{formName}</span> order form: its fields, conditional questions and rows are built in. Choices in its lists are edited under Settings → Dropdown lists.
+          <input type="hidden" name="fields" value="" />
+        </p>
+      ) : (
+        <TemplateBox
+          name="fields"
+          label="Service-specific fields"
+          help={'One per line: "key | Label | type" where type is text, number, date, textarea or select. For select add "| Option A, Option B".'}
+          value={defaults.fields}
+        />
+      )}
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1">
+          <label htmlFor="handlingProfileId" className={lbl}>Normally handled by</label>
+          <select id="handlingProfileId" name="handlingProfileId" defaultValue={defaults.handlingProfileId ?? ""} className={input}>
+            <option value="">Any role</option>
+            {profiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
       <TemplateBox
-        name="fields"
-        label="Service-specific fields"
-        help={'One per line: "key | Label | type" where type is text, number, date, textarea or select. For select add "| Option A, Option B".'}
-        value={defaults.fields}
+        name="handoverChecks"
+        label="Extra checks before sending to Finance"
+        help="One per line, e.g. Signed delivery note uploaded. Operations must tick each one before the job goes to Finance."
+        value={defaults.handoverChecks ?? ""}
       />
 
       <div className="flex flex-wrap gap-6">
         <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
-          <input type="checkbox" name="active" defaultChecked={defaults.active} /> Active (offered on new service requests)
+          <input type="checkbox" name="active" defaultChecked={defaults.active} /> Switched on (offered on New work and service requests)
         </label>
         <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
           <input type="checkbox" name="reconcileQuantities" defaultChecked={defaults.reconcileQuantities} /> Bulk service: reconcile
