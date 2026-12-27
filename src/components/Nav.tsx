@@ -43,6 +43,8 @@ const GROUPS: { key: string; label: string; links: NavLink[] }[] = [
       { href: "/expenses", label: "Expenses", anyOf: ["expenses.view"] },
       { href: "/finance/bills", label: "Supplier bills", anyOf: ["finance.view", "bills.manage"] },
       { href: "/finance/advances", label: "Customer advances", anyOf: ["finance.view", "payments.record"] },
+      { href: "/finance/cheques", label: "Cheques", anyOf: ["expenses.pay", "bills.pay", "payments.authorize", "finance.banking"] },
+      { href: "/finance/reconcile", label: "Bank reconciliation", anyOf: ["finance.banking"] },
       { href: "/finance", label: "Cash & bank", anyOf: ["finance.view"] },
       { href: "/reports", label: "Profit by job", anyOf: ["reports.operational"] },
       { href: "/finance/reports/profit-loss", label: "Financial reports", anyOf: ["reports.financial"] },

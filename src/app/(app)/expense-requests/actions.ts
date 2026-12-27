@@ -15,23 +15,21 @@ import { prisma } from "@/lib/prisma";
 import { requireJobAccess, requirePermission } from "@/lib/session";
 import { audit } from "@/lib/audit";
 import { uploadJobFile } from "@/lib/blob";
-import { getSettings } from "@/lib/settings";
 import { nextFinanceNumber } from "@/lib/numbering";
 import { canApproveAmount, hasPermission } from "@/lib/permission-catalog";
-import { checkPaymentAuthorization } from "@/lib/finance-rules";
 import { makerCheckerError } from "@/lib/maker-checker";
 import { chargesLocked, type FinanceStatus } from "@/lib/handover-rules";
 import { notify, usersWithPermission } from "@/lib/handover";
-import { postAdvanceSettlement, postStaffAdvance, settleExpenseFromAdvance } from "@/lib/ledger";
+import { postAdvanceSettlement, settleExpenseFromAdvance } from "@/lib/ledger";
 import { budgetUse, refreshBudgetAlert } from "@/lib/budget";
 import { committedOf, exceptionError, overBudgetBy } from "@/lib/budget-rules";
+import { PAY_METHODS, preparePayment, recordPayment, type PayMethod } from "@/lib/expense-request-pay";
 import { canTake, checkRequestLines, checkSpent, settlementOf, type DraftLine, type RequestStatus, type Step } from "@/lib/expense-request-rules";
 
 type State = { error: string | null };
 const ok: State = { error: null };
 
 const BILLING = ["NON_BILLABLE", "BILLABLE", "BILLABLE_WITH_MARKUP"] as const;
-const PAY_METHODS = ["BANK_TRANSFER", "CASH", "CHECK", "CARD", "MOBILE_MONEY", "OTHER"] as const;
 const MAX_RECEIPT = 4 * 1024 * 1024;
 const RECEIPT_TYPES = ["application/pdf", "image/jpeg", "image/png"];
 
@@ -247,52 +245,17 @@ export async function decideExpenseRequestAction(id: string, _prev: State, fd: F
 
 export async function payExpenseRequestAction(id: string, _prev: State, fd: FormData): Promise<State> {
   const user = await requirePermission("expenses.pay");
-  const r = await loadRequest(id);
-  const err = stepError(r, "pay");
-  if (err) return { error: err };
-  const self = makerCheckerError(user.id, r.requestedById, "pay");
-  if (self) return { error: self };
-  const settings = await getSettings();
-  const auth = checkPaymentAuthorization(Number(r.amount), settings.paymentAuthorizationThreshold, hasPermission(user.grant, "payments.authorize"));
-  if (auth) return { error: auth };
-  const paidFromId = text(fd, "paidFromId", 50) || null;
   const m = text(fd, "paymentMethod", 30);
-  const paymentMethod = (PAY_METHODS as readonly string[]).includes(m) ? (m as (typeof PAY_METHODS)[number]) : null;
-  if (!paidFromId || !paymentMethod) return { error: "Choose the cash box or bank account and how it was paid." };
-  const reference = text(fd, "paymentReference", 100) || null;
-  // Re-checked at payment: the budget may have been lowered, or other money
-  // committed, since approval. Without an exception on record, the payer gives one.
-  const use = await budgetUse(r.jobId);
-  const over = overBudgetBy(use.budget, committedOf(use), 0);
-  let exception: { overBudgetApprovedById: string; overBudgetApprovedAt: Date; overBudgetReason: string } | null = null;
-  if (over > 0 && !r.overBudgetApprovedById) {
-    const reason = text(fd, "overBudgetReason", 500);
-    const e = exceptionError(over, hasPermission(user.grant, "payments.authorize"), reason);
-    if (e) return { error: e };
-    exception = { overBudgetApprovedById: user.id, overBudgetApprovedAt: new Date(), overBudgetReason: reason };
-  }
-
-  const failed = await guarded(async (tx) => {
-    // Guarded: an approved request is paid once.
-    const n = await tx.expenseRequest.updateMany({
-      where: { id, status: "APPROVED" },
-      data: { status: "PAID", paidById: user.id, paidAt: new Date(), paidFromId, paymentMethod, paymentReference: reference, ...(exception ?? {}) },
-    });
-    if (n.count !== 1) throw new Error("This request was already paid -- reload the page.");
-    await postStaffAdvance(tx, id, user.id);
-    await audit(tx, user, {
-      action: "EXPENSE_REQUEST_PAID",
-      module: "Expenses",
-      entityType: "ExpenseRequest",
-      entityId: id,
-      reference: r.requestNumber,
-      jobId: r.jobId,
-      message: `${r.requestNumber}: ${Number(r.amount).toFixed(2)} paid to the officer as a staff advance (${paymentMethod.toLowerCase().replace(/_/g, " ")}${reference ? `, ref ${reference}` : ""})${exception ? `; ${over.toFixed(2)} over the job budget -- exception: ${exception.overBudgetReason}` : ""}.`,
-    });
-    await notify(tx, [r.requestedById], r.jobId, `${r.requestNumber} (${r.job.jobNumber}): ${Number(r.amount).toFixed(2)} was paid to you -- confirm when you have received it.`);
+  const ready = await preparePayment(user, id, {
+    paidFromId: text(fd, "paidFromId", 50) || null,
+    paymentMethod: (PAY_METHODS as readonly string[]).includes(m) ? (m as PayMethod) : null,
+    reference: text(fd, "paymentReference", 100) || null,
+    overBudgetReason: text(fd, "overBudgetReason", 500),
   });
+  if ("error" in ready) return { error: ready.error };
+  const failed = await guarded((tx) => recordPayment(tx, user, ready));
   if (failed) return failed;
-  refresh(id, r.jobId);
+  refresh(id, ready.request.jobId);
   return ok;
 }
 

@@ -414,6 +414,13 @@ model User {
 
   submissionsCollected JobSubmission[] @relation("SubmissionCollectedBy")
 
+  chequesPrepared       Cheque[]            @relation("ChequePreparedBy")
+  chequesSigned         Cheque[]            @relation("ChequeSignedBy")
+  chequesIssued         Cheque[]            @relation("ChequeIssuedBy")
+  chequesCancelled      Cheque[]            @relation("ChequeCancelledBy")
+  statementLinesAdded   BankStatementLine[] @relation("StatementLineCreatedBy")
+  statementLinesMatched BankStatementLine[] @relation("StatementLineMatchedBy")
+
   @@map("users")
 }
 
@@ -954,6 +961,9 @@ model LedgerLine {
   // Backs the account_balances view's per-account aggregation and the
   // zero-variance trigger's per-transaction lookup -- without these, both
   // degrade to a sequential scan of the whole table as it grows.
+  // The bank statement line it was matched to (bank reconciliation).
+  statementLine BankStatementLine?
+
   @@index([accountId])
   @@index([transactionId])
   @@map("ledger_lines")
@@ -1765,6 +1775,8 @@ model MoneyAccount {
   transfersOut     MoneyTransfer[]   @relation("TransferFrom")
   transfersIn      MoneyTransfer[]   @relation("TransferTo")
 
+  cheques             Cheque[]
+  statementLines      BankStatementLine[]
   expenseRequestsPaid ExpenseRequest[]
 
   @@map("money_accounts")
@@ -2055,6 +2067,8 @@ model ExpenseRequest {
   overBudgetApprovedAt   DateTime?
   overBudgetReason       String?
 
+  cheque Cheque?
+
   lines              ExpenseRequestLine[]
   ledgerTransactions LedgerTransaction[]
 
@@ -2181,4 +2195,82 @@ enum ExemptionRole {
   FIRST
   LINE
   FINAL
+}
+
+// ---------------------------------------------------------------------------
+// Cheque register: prepared by Finance, signed by someone who can authorize
+// payments (not the preparer), issued (the payment is recorded), cleared
+// when matched on the bank statement, or cancelled before issue.
+// ---------------------------------------------------------------------------
+
+enum ChequeStatus {
+  PREPARED
+  SIGNED
+  ISSUED
+  CLEARED
+  CANCELLED
+}
+
+model Cheque {
+  id           String       @id @default(cuid())
+  chequeNumber String
+  payee        String
+  amount       Decimal      @db.Decimal(12, 2)
+  chequeDate   DateTime
+  purpose      String
+  status       ChequeStatus @default(PREPARED)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  // The bank account it is drawn on.
+  moneyAccount   MoneyAccount @relation(fields: [moneyAccountId], references: [id])
+  moneyAccountId String
+
+  // Paying an approved expense request (issuing the cheque pays it).
+  expenseRequest   ExpenseRequest? @relation(fields: [expenseRequestId], references: [id])
+  expenseRequestId String?         @unique
+
+  preparedBy    User      @relation("ChequePreparedBy", fields: [preparedById], references: [id])
+  preparedById  String
+  signedBy      User?     @relation("ChequeSignedBy", fields: [signedById], references: [id])
+  signedById    String?
+  signedAt      DateTime?
+  issuedBy      User?     @relation("ChequeIssuedBy", fields: [issuedById], references: [id])
+  issuedById    String?
+  issuedAt      DateTime?
+  clearedAt     DateTime?
+  cancelledBy   User?     @relation("ChequeCancelledBy", fields: [cancelledById], references: [id])
+  cancelledById String?
+  cancelledAt   DateTime?
+  cancelReason  String?
+
+  @@unique([moneyAccountId, chequeNumber])
+  @@index([status])
+  @@map("cheques")
+}
+
+// A line from a bank (or mobile money) statement, matched to the movement
+// recorded in the books on that account. Amount: money in positive, out negative.
+model BankStatementLine {
+  id          String   @id @default(cuid())
+  date        DateTime
+  description String
+  reference   String?
+  amount      Decimal  @db.Decimal(12, 2)
+  createdAt   DateTime @default(now())
+
+  moneyAccount   MoneyAccount @relation(fields: [moneyAccountId], references: [id])
+  moneyAccountId String
+
+  ledgerLine   LedgerLine? @relation(fields: [ledgerLineId], references: [id])
+  ledgerLineId String?     @unique
+  matchedBy    User?       @relation("StatementLineMatchedBy", fields: [matchedById], references: [id])
+  matchedById  String?
+  matchedAt    DateTime?
+
+  createdBy   User   @relation("StatementLineCreatedBy", fields: [createdById], references: [id])
+  createdById String
+
+  @@index([moneyAccountId, date])
+  @@map("bank_statement_lines")
 }

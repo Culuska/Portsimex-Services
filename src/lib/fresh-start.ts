@@ -28,6 +28,8 @@ export const CLEAR_TABLES: PlanRow[] = [
   // Money (ledger first: it points at everything below)
   { table: "ledger_lines", what: "General ledger lines", related: "ledger_transactions, accounts" },
   { table: "ledger_transactions", what: "Journal entries (automatic and manual)", related: "invoices, payments, expenses, advances, transfers" },
+  { table: "bank_statement_lines", what: "Bank statement lines and their matches", related: "money_accounts, ledger_lines" },
+  { table: "cheques", what: "Cheque register", related: "money_accounts, expense_requests" },
   { table: "expense_request_lines", what: "Expense request lines and receipts", related: "expense_requests, expenses", files: "receiptUrl (private storage)" },
   { table: "expense_requests", what: "Expense requests / staff advances", related: "jobs, users, money_accounts" },
   { table: "invoice_items", what: "Invoice lines", related: "invoices, jobs, expenses" },

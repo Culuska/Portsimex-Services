@@ -49,6 +49,7 @@ export default async function ExpenseRequestPage({ params }: { params: Promise<{
       verifiedBy: { select: { name: true } },
       closedBy: { select: { name: true } },
       overBudgetApprovedBy: { select: { name: true } },
+      cheque: { select: { chequeNumber: true, status: true } },
     },
   });
   if (!r) notFound();
@@ -290,7 +291,18 @@ export default async function ExpenseRequestPage({ params }: { params: Promise<{
         return (
           <Card>
             <h2 className="mb-1 font-semibold text-zinc-900 dark:text-zinc-50">Pay {formatCurrency(amount)} to {r!.requestedBy.name}</h2>
-            <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">Recorded as a staff advance until the receipts are verified.</p>
+            <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
+              Recorded as a staff advance until the receipts are verified.{" "}
+              {r!.cheque && r!.cheque.status !== "CANCELLED" ? (
+                <Link href="/finance/cheques" className="text-brand-700 hover:underline dark:text-brand-300">
+                  Cheque {r!.cheque.chequeNumber} is {r!.cheque.status.toLowerCase()} -- issuing it pays this request.
+                </Link>
+              ) : (
+                <Link href={`/finance/cheques?request=${r!.id}`} className="text-brand-700 hover:underline dark:text-brand-300">
+                  Pay by cheque instead →
+                </Link>
+              )}
+            </p>
             <ActionForm action={payExpenseRequestAction.bind(null, r!.id)} submitLabel="Record payment" buttonClassName={btnGreen}>
               <select name="paidFromId" required defaultValue={accounts[0]?.id ?? ""} className={fieldClass} aria-label="Paid from">
                 {accounts.map((a) => (

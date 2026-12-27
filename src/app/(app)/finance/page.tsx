@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { Card, PageHeader, StatCard } from "@/components/ui";
+import { FinanceQueues } from "./FinanceQueues";
 import ActionForm from "@/components/ActionForm";
 import { fieldClass } from "@/components/field-class";
 import { formatCurrency } from "@/lib/format";
@@ -58,6 +59,14 @@ export default async function FinancePage() {
             <Link href="/finance/bills" className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">
               Supplier bills
             </Link>
+            <Link href="/finance/cheques" className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">
+              Cheques
+            </Link>
+            {viewer.can("finance.banking") && (
+              <Link href="/finance/reconcile" className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">
+                Bank reconciliation
+              </Link>
+            )}
             {viewer.can("finance.journal") && (
               <Link href="/finance/journal" className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">
                 Journal entries
@@ -66,6 +75,8 @@ export default async function FinancePage() {
           </div>
         }
       />
+
+      <FinanceQueues staffAdvances={byCode("1150")} />
 
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Cash, bank & mobile money" value={formatCurrency(totalMoney)} hint={`${money.length} account${money.length === 1 ? "" : "s"}`} />
