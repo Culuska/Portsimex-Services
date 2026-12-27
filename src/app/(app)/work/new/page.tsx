@@ -1,3 +1,4 @@
+import { grantFor } from "@/lib/permission-catalog";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/session";
 import { hasPermission } from "@/lib/permission-catalog";
@@ -16,7 +17,7 @@ export default async function NewWorkPage({ searchParams }: { searchParams: Prom
   const [clients, services, users, lists] = await Promise.all([
     prisma.client.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
     activeServices(),
-    prisma.user.findMany({ where: { active: true, role: { in: ["ADMIN", "SUPERVISOR", "STAFF"] } }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    prisma.user.findMany({ where: { active: true, role: { in: ["ADMIN", "SUPERVISOR", "STAFF"] } }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true, accessProfile: { select: { permissions: true, jobCategories: true, assignedJobsOnly: true } } } }),
     optionLists(),
   ]);
   const approveNow = hasPermission(me.grant, "requests.approve");
@@ -36,6 +37,7 @@ export default async function NewWorkPage({ searchParams }: { searchParams: Prom
               id: s.id,
               name: s.name,
               group: SERVICE_CATEGORY_LABELS[s.category],
+              category: s.category,
               freight: !!freightKindOf(s.code),
               cargo: canHaveLinkedExemption(s.category),
               // Plain data only (no functions) for the browser.
@@ -44,7 +46,11 @@ export default async function NewWorkPage({ searchParams }: { searchParams: Prom
           })}
         lists={lists}
         hasExemptionService={services.some((s) => isExemptionService(s.code))}
-        users={users}
+        // Each person with the service types they can take (null = any).
+        users={users
+          .map((u) => ({ u, g: grantFor(u.role, u.accessProfile ? { ...u.accessProfile, approvalLimit: null } : null) }))
+          .filter(({ g }) => g.fullAccess || (g.permissions.includes("jobs.view") && g.permissions.includes("jobs.manage")))
+          .map(({ u, g }) => ({ id: u.id, name: u.name, categories: g.fullAccess || g.jobCategories.length === 0 ? null : g.jobCategories }))}
         meId={me.id}
         approveNow={approveNow}
         defaultClientId={clients.some((c) => c.id === clientId) ? clientId : undefined}

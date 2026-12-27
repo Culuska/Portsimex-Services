@@ -4,6 +4,7 @@
 // request and -- for a manager -- opens the job(s) straight away, with the
 // Airport / Seaport procedure and a linked duty exemption if asked for.
 
+import { assignmentError } from "@/lib/job-assign";
 import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -58,6 +59,10 @@ export async function createWorkAction(_prev: State, formData: FormData): Promis
   const blocked = await customerBlock(prisma, client.id);
   if (blocked) return { error: blocked };
   if (!service?.active) return { error: "That service is no longer offered." };
+  if (d.responsibleId) {
+    const cannot = await assignmentError(d.responsibleId, service.category);
+    if (cannot) return { error: cannot };
+  }
   // Service-specific order form (Import, Export, MEV ...): parsed and checked
   // by the shared engine; hidden fields are dropped there.
   const form = serviceForm(service.formKey);

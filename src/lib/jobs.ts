@@ -1,3 +1,4 @@
+import { assignmentError } from "@/lib/job-assign";
 import type { Prisma } from "@/generated/prisma/client";
 import { audit, type AuditActor } from "@/lib/audit";
 import { nextJobNumber } from "@/lib/numbering";
@@ -35,6 +36,8 @@ export async function createJob(
   },
 ) {
   const service = await tx.serviceDefinition.findUniqueOrThrow({ where: { id: input.serviceId } });
+  // Someone whose access doesn't cover this service could never open the job.
+  if (input.responsibleId && (await assignmentError(input.responsibleId, service.category, tx))) input = { ...input, responsibleId: null };
   const client = await tx.client.findUniqueOrThrow({ where: { id: input.clientId }, select: { name: true } });
   const start = new Date();
   const jobNumber = input.jobNumber ?? (await nextJobNumber(tx, service.jobPrefix));

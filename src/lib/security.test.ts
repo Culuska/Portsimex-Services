@@ -20,6 +20,7 @@ import {
   canAccessJob,
   canApproveAmount,
   grantFor,
+  canHandleCategory,
   hasPermission,
   isPermission,
 } from "./permission-catalog";
@@ -173,5 +174,18 @@ describe("single Super Admin", () => {
     const g = grantFor("STAFF", { permissions: ["users.manage", "jobs.view"], jobCategories: [], assignedJobsOnly: false, approvalLimit: null });
     expect(hasPermission(g, "users.manage")).toBe(false);
     expect(hasPermission(g, "jobs.view")).toBe(true);
+  });
+});
+
+describe("who can be put in charge of a job", () => {
+  const officer = grantFor("STAFF", { permissions: ["jobs.view", "jobs.manage"], jobCategories: ["LOGISTICS", "TRANSPORT"], assignedJobsOnly: true, approvalLimit: null });
+  it("an officer only takes jobs their access covers", () => {
+    expect(canHandleCategory(officer, "LOGISTICS")).toBe(true);
+    expect(canHandleCategory(officer, "COMMUNICATION")).toBe(false);
+  });
+  it("managers take any job; viewers take none", () => {
+    expect(canHandleCategory(grantFor("SUPERVISOR", null), "COMMUNICATION")).toBe(true);
+    expect(canHandleCategory(grantFor("STAFF", { permissions: ["jobs.view"], jobCategories: [], assignedJobsOnly: false, approvalLimit: null }), "LOGISTICS")).toBe(false);
+    expect(canHandleCategory(grantFor("CUSTOMER", null), "LOGISTICS")).toBe(false);
   });
 });

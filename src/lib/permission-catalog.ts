@@ -351,6 +351,13 @@ export function canAccessJob(
   return true;
 }
 
+/** Whether someone with this grant can be put in charge of a job of this service category. */
+export function canHandleCategory(grant: Grant, category: string): boolean {
+  if (grant.fullAccess) return true;
+  if (!grant.permissions.includes("jobs.view") || !grant.permissions.includes("jobs.manage")) return false;
+  return grant.jobCategories.length === 0 || grant.jobCategories.includes(category as JobCategory);
+}
+
 /** Expense approval: needs the permission and an approval limit covering the amount. */
 export function canApproveAmount(grant: Grant, amount: number): boolean {
   if (!hasPermission(grant, "expenses.approve")) return false;

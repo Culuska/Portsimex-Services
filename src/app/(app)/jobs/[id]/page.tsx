@@ -1,3 +1,4 @@
+import { staffForCategory } from "@/lib/job-assign";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireJobAccess } from "@/lib/session";
@@ -104,7 +105,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
       include: { category: true, vendor: true, invoiceItem: { include: { invoice: true } } },
     }),
     prisma.invoiceItem.findMany({ where: { jobId: id }, include: { invoice: true }, orderBy: { invoice: { issueDate: "desc" } } }),
-    prisma.user.findMany({ where: { active: true, role: { in: ["ADMIN", "SUPERVISOR", "STAFF"] } }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    staffForCategory(job.service.category),
     prisma.invoice.findMany({ where: { clientId: job.clientId, status: "DRAFT" }, orderBy: { createdAt: "desc" }, select: { id: true, invoiceNumber: true } }),
     prisma.shipment.findMany({ where: { clientId: job.clientId }, orderBy: { createdAt: "desc" }, select: { id: true, reference: true } }),
     prisma.auditLog.findMany({ where: { jobId: id }, orderBy: { createdAt: "desc" }, take: 50 }),

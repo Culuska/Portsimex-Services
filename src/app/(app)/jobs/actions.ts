@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireJobAccess } from "@/lib/session";
+import { assignmentError } from "@/lib/job-assign";
 import { hasPermission } from "@/lib/permission-catalog";
 import { audit } from "@/lib/audit";
 import { uploadJobFile } from "@/lib/blob";
@@ -373,8 +374,12 @@ export async function addTaskAction(jobId: string, _prev: State, formData: FormD
     priority: formData.get("priority") ?? "NORMAL",
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input" };
-  const job = await prisma.job.findUniqueOrThrow({ where: { id: jobId } });
+  const job = await prisma.job.findUniqueOrThrow({ where: { id: jobId }, include: { service: { select: { category: true } } } });
   if (!isJobActive(job.status) && job.status !== "COMPLETED") return { error: `The job is ${job.status.toLowerCase()}.` };
+  if (parsed.data.assigneeId) {
+    const cannot = await assignmentError(parsed.data.assigneeId, job.service.category);
+    if (cannot) return { error: cannot };
+  }
   await prisma.$transaction(async (tx) => {
     await tx.jobTask.create({
       data: {
@@ -451,6 +456,10 @@ export async function updateJobAction(jobId: string, _prev: State, formData: For
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input" };
   const job = await loadJob(jobId);
   if (job.status === "CLOSED" || job.status === "CANCELLED") return { error: `The job is ${job.status.toLowerCase()}.` };
+  if (parsed.data.responsibleId && parsed.data.responsibleId !== job.responsibleId) {
+    const cannot = await assignmentError(parsed.data.responsibleId, job.service.category);
+    if (cannot) return { error: cannot };
+  }
 
   // Service-specific fields: validated against the service's field list.
   const details: Record<string, string | number | null> = {};

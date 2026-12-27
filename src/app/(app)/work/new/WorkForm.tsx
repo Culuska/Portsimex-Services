@@ -5,7 +5,7 @@ import { startTransition, useActionState, useState } from "react";
 import { createWorkAction } from "../actions";
 import ServiceFormFields, { type ClientFormSpec } from "@/components/ServiceFormFields";
 
-type Service = { id: string; name: string; group: string; freight: boolean; cargo: boolean; form: ClientFormSpec | null };
+type Service = { id: string; name: string; group: string; category: string; freight: boolean; cargo: boolean; form: ClientFormSpec | null };
 
 const input =
   "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500 dark:border-zinc-700 dark:bg-zinc-900";
@@ -40,7 +40,7 @@ export default function WorkForm({
   services: Service[];
   hasExemptionService: boolean;
   lists: Record<string, string[]>;
-  users: { id: string; name: string }[];
+  users: { id: string; name: string; categories: string[] | null }[];
   meId: string;
   approveNow: boolean;
   defaultClientId?: string;
@@ -168,7 +168,7 @@ export default function WorkForm({
               Who handles it
               <select name="responsibleId" defaultValue={meId} className={input}>
                 <option value="">Decide later</option>
-                {users.map((u) => (
+                {users.filter((u) => !service || !u.categories || u.categories.includes(service.category)).map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.name}
                     {u.id === meId ? " (me)" : ""}
