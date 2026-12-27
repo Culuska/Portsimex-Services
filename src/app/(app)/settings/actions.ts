@@ -3,10 +3,8 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import bcrypt from "bcryptjs";
-import { requirePermission, requireSuperAdmin } from "@/lib/session";
+import { requirePermission } from "@/lib/session";
 import { audit } from "@/lib/audit";
-import { wipeTestData } from "@/lib/test-data";
 
 const schema = z.object({
   expenseApprovalThreshold: z.coerce.number().min(0, "The approval threshold can't be negative"),
@@ -53,31 +51,4 @@ export async function saveSettingsAction(_prev: { error: string | null }, formDa
   });
   revalidatePath("/settings");
   return { error: null };
-}
-
-// ---------------------------------------------------------------------------
-// Clearing test data (Super Admin only, before going live)
-// ---------------------------------------------------------------------------
-
-export async function clearTestDataAction(_prev: { error: string | null; done?: boolean }, formData: FormData): Promise<{ error: string | null; done?: boolean }> {
-  const me = await requireSuperAdmin();
-  if (String(formData.get("confirm") ?? "").trim() !== "CLEAR") return { error: 'Type CLEAR (in capitals) to confirm.' };
-  const user = await prisma.user.findUniqueOrThrow({ where: { id: me.id } });
-  if (!(await bcrypt.compare(String(formData.get("password") ?? ""), user.passwordHash))) return { error: "Your password is not correct." };
-
-  await prisma.$transaction(
-    async (tx) => {
-      await wipeTestData(tx);
-      await audit(tx, me, {
-        action: "TEST_DATA_CLEARED",
-        module: "Security",
-        entityType: "AppSettings",
-        entityId: "default",
-        message: `${me.name} cleared all test data (work, money, clients, vendors, agencies and history) before going live.`,
-      });
-    },
-    { timeout: 60_000 },
-  );
-  revalidatePath("/", "layout");
-  return { error: null, done: true };
 }
