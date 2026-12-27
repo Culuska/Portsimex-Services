@@ -8,6 +8,7 @@ import { applyFreightRoute } from "@/lib/workflow";
 import { freightKindOf, isFreightMode } from "@/lib/freight-procedures";
 import { OPTION_LISTS, SERVICE_FORMS, serviceForm } from "./index";
 import type { Details, ParsedLine, ServiceForm } from "./types";
+import { protectedLine } from "./rules";
 
 type Db = Prisma.TransactionClient | PrismaClient;
 
@@ -75,10 +76,11 @@ export async function ensureServiceForms(db: Db = prisma) {
 
 export type OrderPayload = { details: Details; lines: ParsedLine[] };
 
-// Rows Finance relies on are never deleted from the form: a successful
-// top-up, a reversal, or a row that has been reversed.
-function protectedLine(l: { kind: string; status: string | null; reversalOfId: string | null; reversedBy: { id: string } | null }) {
-  return !!l.reversalOfId || !!l.reversedBy || (l.kind === "TOPUP" && l.status === "SUCCESS");
+
+function stable(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(",")}}`;
+  return JSON.stringify(v ?? null);
 }
 
 /** Saves details (merged) and rows (by id) on a job. Returns an error, or null. */
@@ -87,19 +89,22 @@ export async function saveOrder(tx: Prisma.TransactionClient, jobId: string, for
   const kind = form.lines?.kind;
   const keepIds = new Set(payload.lines.map((l) => l.id).filter(Boolean));
   if (kind) {
-    for (const l of job.lines.filter((x) => x.kind === kind && !keepIds.has(x.id))) {
+    // Reversals are their own records, made by the reversal action only.
+    const reversalIds = job.lines.filter((x) => x.reversalOfId).map((x) => x.id);
+    if (payload.lines.some((l) => l.id && reversalIds.includes(l.id))) return "A reversal can't be changed.";
+    for (const l of job.lines.filter((x) => x.kind === kind && !x.reversalOfId && !keepIds.has(x.id))) {
       if (protectedLine(l)) return `Row "${l.reference ?? l.id}" is a recorded transaction and can't be removed${l.kind === "TOPUP" ? " -- record a reversal instead" : ""}.`;
     }
     for (const l of payload.lines) {
       if (l.id) {
         const before = job.lines.find((x) => x.id === l.id && x.kind === kind);
         if (!before) return "A row no longer belongs to this job -- reload the page.";
-        if (protectedLine(before) && (before.status !== l.status || Number(before.amount ?? 0) !== Number(l.amount ?? 0) || before.reference !== l.reference)) {
+        if (protectedLine(before) && (before.status !== l.status || Number(before.amount ?? 0) !== Number(l.amount ?? 0) || before.reference !== l.reference || stable(before.data) !== stable(l.data))) {
           return `Row "${before.reference ?? before.id}" is a recorded transaction: its status, amount and reference can't change${before.kind === "TOPUP" ? " -- record a reversal instead" : ""}.`;
         }
       }
     }
-    await tx.jobLine.deleteMany({ where: { jobId, kind, id: { notIn: [...keepIds] as string[] } } });
+    await tx.jobLine.deleteMany({ where: { jobId, kind, reversalOfId: null, reversedBy: null, id: { notIn: [...keepIds] as string[] } } });
     for (const [i, l] of payload.lines.entries()) {
       const file = files[i];
       const data = { position: i, data: l.data as Prisma.InputJsonValue, reference: l.reference, amount: l.amount, status: l.status, ...(file ? { fileUrl: file.url, fileName: file.fileName } : {}) };

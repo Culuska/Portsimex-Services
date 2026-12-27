@@ -3,7 +3,9 @@ import ActionForm from "@/components/ActionForm";
 import ServiceFormFields from "@/components/ServiceFormFields";
 import { conditionMet, displayValue } from "@/lib/service-forms/engine";
 import type { ServiceForm } from "@/lib/service-forms/types";
-import { saveOrderDetailsAction } from "../order-actions";
+import { reverseLineAction, saveOrderDetailsAction } from "../order-actions";
+import { protectedLine } from "@/lib/service-forms/rules";
+import { fieldClass } from "@/components/field-class";
 
 type Line = { id: string; kind: string; data: unknown; status: string | null; reference: string | null; amount: unknown; fileName: string | null; fileUrl: string | null; reversalOfId: string | null; reversedBy: { id: string } | null };
 
@@ -15,8 +17,16 @@ export function OrderCard({ jobId, form, details, lines, canEdit, lists }: { job
   const rows = form.lines ? lines.filter((l) => l.kind === form.lines!.kind) : [];
   const answered = form.sections.flatMap((s) => s.fields).filter((f) => details[f.key] !== undefined && details[f.key] !== null && details[f.key] !== "").length;
   const visible: Record<string, unknown> = {};
+  // The first five row fields, plus the reference (e.g. transaction ID) if it comes later.
+  const cols = form.lines ? [...form.lines.fields.slice(0, 5), ...form.lines.fields.slice(5).filter((f) => f.key === form.lines!.referenceKey)] : [];
+  const billable = form.billableLines
+    ? form.billableLines(
+        details as Record<string, string | number | string[] | null>,
+        rows.map((r) => ({ data: r.data, status: r.status, amount: r.amount === null || r.amount === undefined ? null : Number(r.amount), reference: r.reference, reversalOfId: r.reversalOfId, reversedBy: !!r.reversedBy })),
+      )
+    : [];
   return (
-    <Fold id="order" title={`Order details -- ${form.name}`} status={answered === 0 ? "Not filled in yet" : `${answered} answers${rows.length ? ` · ${rows.length} ${form.lines!.itemLabel.toLowerCase()}${rows.length === 1 ? "" : "s"}` : ""}`} tone={answered === 0 ? "warn" : "muted"} open={answered === 0 && canEdit}>
+    <Fold id="order" title={`Order details -- ${form.name}`} status={answered === 0 ? "Not filled in yet" : `${answered} answers${rows.length ? ` · ${rows.length} ${form.lines!.itemLabel.replace(/^[A-Z][a-z]/, (c) => c.toLowerCase())}${rows.length === 1 ? "" : "s"}` : ""}`} tone={answered === 0 ? "warn" : "muted"} open={answered === 0 && canEdit}>
       {answered > 0 && (
         <div className="mb-4 flex flex-col gap-4">
           {form.sections.map((s) => {
@@ -48,7 +58,7 @@ export function OrderCard({ jobId, form, details, lines, canEdit, lists }: { job
                 <thead className="text-xs text-zinc-500">
                   <tr>
                     <th className="py-1 pr-3 font-medium">#</th>
-                    {form.lines.fields.slice(0, 5).map((f) => (
+                    {cols.map((f) => (
                       <th key={f.key} className="py-1 pr-3 font-medium">
                         {f.label}
                       </th>
@@ -66,7 +76,7 @@ export function OrderCard({ jobId, form, details, lines, canEdit, lists }: { job
                           {r.reversalOfId && <span className="ml-1 text-xs text-amber-700">(reversal)</span>}
                           {r.reversedBy && <span className="ml-1 text-xs text-zinc-500">(reversed)</span>}
                         </td>
-                        {form.lines!.fields.slice(0, 5).map((f) => (
+                        {cols.map((f) => (
                           <td key={f.key} className="py-1.5 pr-3">
                             {displayValue(f, d[f.key])}
                           </td>
@@ -87,9 +97,42 @@ export function OrderCard({ jobId, form, details, lines, canEdit, lists }: { job
                   })}
                 </tbody>
               </table>
+              {form.lines.amountKey && (
+                <p className="mt-2 text-sm text-zinc-700 dark:text-zinc-300">
+                  Total ordered: {rows.filter((r) => !r.reversalOfId).reduce((s, r) => s + Number(r.amount ?? 0), 0).toFixed(2)}
+                  {form.billableLines && (
+                    <>
+                      {" "}
+                      · <span className="font-semibold">To bill: {billable.reduce((s, c) => s + c.amount, 0).toFixed(2)}</span> ({billable.length} successful, not reversed)
+                    </>
+                  )}
+                </p>
+              )}
             </div>
           )}
         </div>
+      )}
+      {canEdit && form.lines?.kind === "TOPUP" && rows.some((r) => r.status === "SUCCESS" && !r.reversalOfId && !r.reversedBy) && (
+        <details className="mb-4 rounded-md border border-amber-200 bg-amber-50/60 p-3 dark:border-amber-900 dark:bg-amber-950/30">
+          <summary className="cursor-pointer text-sm font-medium text-amber-800 dark:text-amber-300">Reverse a successful top-up</summary>
+          <p className="mt-2 mb-3 text-xs text-zinc-600 dark:text-zinc-400">The top-up stays on record; a linked reversal row is added and the top-up is no longer billed.</p>
+          <ActionForm action={reverseLineAction.bind(null, jobId)} submitLabel="Record reversal">
+            <select name="lineId" required className={fieldClass} aria-label="Top-up to reverse">
+              {rows
+                .filter((r) => r.status === "SUCCESS" && !r.reversalOfId && !r.reversedBy)
+                .map((r) => {
+                  const d = (r.data ?? {}) as Record<string, unknown>;
+                  return (
+                    <option key={r.id} value={r.id}>
+                      {String(d.phone ?? "")} -- {Number(r.amount ?? 0).toFixed(2)} (TX {r.reference})
+                    </option>
+                  );
+                })}
+            </select>
+            <input name="reason" required minLength={3} maxLength={300} placeholder="Why it is reversed" className={fieldClass} />
+            <input name="reversalReference" maxLength={100} placeholder="Operator's reversal / refund reference (optional)" className={fieldClass} />
+          </ActionForm>
+        </details>
       )}
       {canEdit ? (
         <details open={answered === 0}>
@@ -99,12 +142,12 @@ export function OrderCard({ jobId, form, details, lines, canEdit, lists }: { job
               spec={{ sections: form.sections, lines: form.lines }}
               lists={lists}
               initial={asVals(details)}
-              initialRows={rows.map((r) => ({
+              initialRows={rows.filter((r) => !r.reversalOfId).map((r) => ({
                 id: r.id,
                 values: asVals(r.data),
                 fileName: r.fileName,
                 fileHref: r.fileUrl ? `/files/job-line/${r.id}` : null,
-                locked: !!r.reversalOfId || !!r.reversedBy || (r.kind === "TOPUP" && r.status === "SUCCESS"),
+                locked: protectedLine(r),
               }))}
             />
           </ActionForm>

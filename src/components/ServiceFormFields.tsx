@@ -117,7 +117,8 @@ export default function ServiceFormFields({
   initialRows?: Row[];
 }) {
   const [vals, setVals] = useState<Vals>(initial);
-  const [rows, setRows] = useState<Row[]>(initialRows);
+  // Forms that need at least N rows (top-ups) start with N empty ones.
+  const [rows, setRows] = useState<Row[]>(() => (initialRows.length === 0 && spec.lines?.minRows ? Array.from({ length: spec.lines.minRows }, () => ({ values: {} })) : initialRows));
   const set = (k: string, v: string | string[]) => setVals((old) => ({ ...old, [k]: v }));
   const lines = spec.lines;
 
@@ -158,7 +159,7 @@ export default function ServiceFormFields({
         <fieldset className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
           <legend className="px-1 text-sm font-semibold text-zinc-800 dark:text-zinc-200">{lines.title}</legend>
           <input type="hidden" name="lineCount" value={shown.length} />
-          {shown.length === 0 && <p className="text-sm text-zinc-500">{lines.countFrom ? `Enter the number above to add the ${lines.itemLabel.toLowerCase()} rows.` : `No ${lines.itemLabel.toLowerCase()}s yet.`}</p>}
+          {shown.length === 0 && <p className="text-sm text-zinc-500">{lines.countFrom ? `Enter the number above to add the ${lines.itemLabel.replace(/^[A-Z][a-z]/, (c) => c.toLowerCase())} rows.` : `No ${lines.itemLabel.replace(/^[A-Z][a-z]/, (c) => c.toLowerCase())}s yet.`}</p>}
           <ol className="flex flex-col gap-3">
             {shown.map((r, i) => (
               <li key={r.id ?? `new-${i}`} className="rounded-md bg-zinc-50 p-3 dark:bg-zinc-900/60">
@@ -174,6 +175,24 @@ export default function ServiceFormFields({
                   )}
                 </div>
                 {r.id && <input type="hidden" name={`l.${i}.id`} value={r.id} />}
+                {r.locked ? (
+                  <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                    {lines.fields.map((f) => {
+                      if (!met(f.showIf, r.values)) return null;
+                      const v = r.values[f.key];
+                      const list = Array.isArray(v) ? v : v === undefined || v === "" ? [] : [v];
+                      return (
+                        <div key={f.key}>
+                          <dt className="text-xs text-zinc-500">{f.label}</dt>
+                          <dd className="text-zinc-900 dark:text-zinc-100">{list.length ? list.map((x) => f.labels?.[x] ?? x).join(", ") : "—"}</dd>
+                          {list.map((x, j) => (
+                            <input key={j} type="hidden" name={`l.${i}.${f.key}`} value={x} />
+                          ))}
+                        </div>
+                      );
+                    })}
+                  </dl>
+                ) : (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {lines.fields.map((f) =>
                     met(f.showIf, r.values) ? <Field key={f.key} f={f} name={`l.${i}.${f.key}`} value={r.values[f.key]} onChange={(v) => setRow(i, f.key, v)} lists={lists} /> : null,
@@ -190,13 +209,20 @@ export default function ServiceFormFields({
                     </label>
                   )}
                 </div>
+                )}
               </li>
             ))}
           </ol>
           {!lines.countFrom && (
             <button type="button" onClick={() => setRows((old) => [...old, { values: {} }])} className="mt-3 rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">
-              + Add {lines.itemLabel.toLowerCase()}
+              + Add {lines.itemLabel.replace(/^[A-Z][a-z]/, (c) => c.toLowerCase())}
             </button>
+          )}
+          {lines.amountKey && shown.length > 0 && (
+            <p className="mt-2 text-sm text-zinc-700 dark:text-zinc-300">
+              Total: <span className="font-semibold">{shown.reduce((s, r) => s + (Number(r.values[lines.amountKey!]) || 0), 0).toFixed(2)}</span> for {shown.length} {lines.itemLabel.replace(/^[A-Z][a-z]/, (c) => c.toLowerCase())}
+              {shown.length === 1 ? "" : "s"}
+            </p>
           )}
           {extra.length > 0 && <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">The number was lowered: {extra.length} filled-in row(s) beyond it will be removed when you save.</p>}
         </fieldset>

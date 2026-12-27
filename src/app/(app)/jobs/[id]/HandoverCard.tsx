@@ -135,6 +135,12 @@ export async function HandoverCard({
                     />
                   </div>
                 ))}
+                {checklist.orderCharges.length > 0 && (
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                    Added automatically from the order: {checklist.orderCharges.length} line(s),{" "}
+                    {formatCurrency(checklist.orderCharges.reduce((s, c) => s + c.amount, 0))} (successful, not reversed).
+                  </p>
+                )}
                 <p className="text-xs text-zinc-500">
                   Costs to re-charge: {formatCurrency(checklist.billingTotal)} · All costs on this job: {formatCurrency(checklist.costTotal)}
                 </p>

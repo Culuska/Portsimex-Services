@@ -42,14 +42,17 @@ export async function submitHandoverAction(jobId: string, _prev: State, formData
   if (!canSubmit(job.financeStatus as FinanceStatus)) return { error: "Finance already has this job." };
 
   const confirmed = formData.getAll("confirm").map(String);
-  const { items, billingTotal, costTotal } = await jobChecklist(jobId);
+  const { items, billingTotal, costTotal, orderCharges } = await jobChecklist(jobId);
   const blocker = handoverBlocker(items, confirmed);
   if (blocker) return { error: blocker };
 
   const parsed = parseServiceCharges(formData.getAll("chargeDescription").map(String), formData.getAll("chargeAmount").map(String));
   if ("error" in parsed) return { error: parsed.error };
   const note = String(formData.get("note") ?? "").trim().slice(0, 2000) || null;
-  const serviceTotal = parsed.charges.reduce((s, c) => s + c.amount, 0);
+  // Rows the service bills itself (successful top-ups) come first, worked out
+  // here on the server -- never taken from the browser.
+  const charges = [...orderCharges, ...parsed.charges];
+  const serviceTotal = charges.reduce((s, c) => s + c.amount, 0);
   if (billingTotal + serviceTotal <= 0) {
     return { error: "There is nothing to bill: add the Portsimex service charge, or record the costs to re-charge first." };
   }
@@ -67,7 +70,7 @@ export async function submitHandoverAction(jobId: string, _prev: State, formData
         submittedById: user.id,
         note,
         confirmations: [...confirmedLabels, ...warnings.map((w) => `WARNING -- ${w}`)],
-        serviceCharges: parsed.charges,
+        serviceCharges: charges,
         billingTotal: Math.round((billingTotal + serviceTotal) * 100) / 100,
         costTotal,
       },
@@ -81,7 +84,7 @@ export async function submitHandoverAction(jobId: string, _prev: State, formData
       reference: job.jobNumber,
       jobId,
       before: { financeStatus: job.financeStatus },
-      after: { financeStatus: "PENDING_REVIEW", round, serviceCharges: parsed.charges },
+      after: { financeStatus: "PENDING_REVIEW", round, serviceCharges: charges },
       message: `${job.jobNumber} sent to Finance (round ${round}): ${(billingTotal + serviceTotal).toFixed(2)} to bill, ${costTotal.toFixed(2)} costs.`,
     });
     await notify(tx, (await usersWithPermission("invoices.manage", tx)).filter((id) => id !== user.id), jobId, `${job.jobNumber} (${job.client.name}) was sent to Finance for checking.`);

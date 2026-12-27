@@ -128,10 +128,10 @@ export function parseServiceForm(form: ServiceForm, input: Values, rows: LineInp
     if (spec.countFrom) {
       const want = details[spec.countFrom];
       if (typeof want === "number" && lines.length !== want) {
-        errors.push(`Enter exactly ${want} ${spec.itemLabel.toLowerCase()}${want === 1 ? "" : "s"} (${lines.length} filled in).`);
+        errors.push(`Enter exactly ${want} ${spec.itemLabel.replace(/^[A-Z][a-z]/, (c) => c.toLowerCase())}${want === 1 ? "" : "s"} (${lines.length} filled in).`);
       }
     }
-    if ((spec.minRows ?? 0) > lines.length) errors.push(`Add at least ${spec.minRows} ${spec.itemLabel.toLowerCase()}${spec.minRows === 1 ? "" : "s"}.`);
+    if ((spec.minRows ?? 0) > lines.length) errors.push(`Add at least ${spec.minRows} ${spec.itemLabel.replace(/^[A-Z][a-z]/, (c) => c.toLowerCase())}${spec.minRows === 1 ? "" : "s"}.`);
   }
   if (errors.length === 0 && form.validate) errors.push(...form.validate(details, lines));
   return { details, lines, errors };

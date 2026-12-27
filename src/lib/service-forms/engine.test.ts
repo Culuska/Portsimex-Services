@@ -269,3 +269,49 @@ describe("car rental form", () => {
     expect(CAR_RENTAL_FORM.handoverBlockers!({ vehicles: 2 }, [{ data: {}, status: "no", reversalOfId: null, reversedBy: false }])).toEqual(["1 of 2 vehicles handed over", "1 vehicle(s) not returned yet"]);
   });
 });
+
+import { SIM_FORM } from "./forms/sim";
+import { TOPUP_FORM, billableTopUp } from "./forms/topup";
+import { protectedLine } from "./rules";
+
+describe("new SIM card form", () => {
+  const lists = { OPERATORS: ["Hormuud"] };
+  const base = { operator: "Hormuud", quantity: "2", simType: "Physical SIM", plan: "Data only", initialTopUp: "no", delivery: "Collect at the Portsimex office" };
+  const user = (extra = {}) => ({ values: { userName: "Amina Yusuf", idType: "Passport", idNumber: "P123", ...extra } });
+  it("exactly one row per SIM; phone only once active; ICCID needed to activate", () => {
+    expect(parseServiceForm(SIM_FORM, base, [user()], lists).errors).toContain("Enter exactly 2 SIMs (1 filled in).");
+    const r = parseServiceForm(SIM_FORM, base, [user({ phoneNumber: "+252 61 000 0000" }), user({ idNumber: "P2" })], lists);
+    expect(r.errors).toEqual([]);
+    expect(r.lines[0].data).not.toHaveProperty("phoneNumber");
+    expect(parseServiceForm(SIM_FORM, base, [user({ activation: "ACTIVE", phoneNumber: "+252 61 000 0001" }), user()], lists).errors).toContain("SIM 1: enter the ICCID before marking it active.");
+    expect(parseServiceForm(SIM_FORM, { ...base, delivery: "eSIM QR code by email", qrEmail: "x@y.so" }, [user(), user()], lists).errors[0]).toMatch(/Physical SIMs can't be sent by email/);
+  });
+  it("Finance waits until every SIM is active", () => {
+    const l = (status: string | null) => ({ data: {}, status, reversalOfId: null, reversedBy: false });
+    expect(SIM_FORM.handoverBlockers!({ quantity: 2 }, [l("ACTIVE"), l("FAILED")])).toEqual(["1 SIM(s) failed -- replace them or lower the number"]);
+    expect(SIM_FORM.handoverBlockers!({ quantity: 2 }, [l("ACTIVE"), l("ACTIVE")])).toEqual([]);
+  });
+});
+
+describe("top-up form", () => {
+  const lists = { OPERATORS: ["Hormuud"], DATA_BUNDLES: ["5 GB / 30 days"] };
+  const base = { operator: "Hormuud", mode: "Bulk", recurring: "no" };
+  it("bundle only for data; transaction ID only when successful; single means one number", () => {
+    const r = parseServiceForm(TOPUP_FORM, base, [{ values: { phone: "+252 61 111 0000", type: "Airtime", bundle: "5 GB / 30 days", amount: "5", status: "SUCCESS", transactionId: "TX1" } }], lists);
+    expect(r.errors).toEqual([]);
+    expect(r.lines[0]).toMatchObject({ reference: "TX1", amount: 5, status: "SUCCESS" });
+    expect(r.lines[0].data).not.toHaveProperty("bundle");
+    expect(parseServiceForm(TOPUP_FORM, base, [{ values: { phone: "+252 61 111 0000", type: "Airtime", amount: "5", status: "FAILED" } }], lists).errors).toContain("Number 1: Why it failed is required.");
+    const two = [1, 2].map((n) => ({ values: { phone: `+252 61 111 000${n}`, type: "Airtime", amount: "1" } }));
+    expect(parseServiceForm(TOPUP_FORM, { ...base, mode: "Single" }, two, lists).errors[0]).toMatch(/Single top-up: enter one number/);
+  });
+  it("only successful, non-reversed top-ups are billed; recorded rows are locked", () => {
+    const row = (status: string, extra = {}) => ({ data: { phone: "+252 61 111 0000", type: "Airtime" }, status, amount: 5, reference: "TX", reversalOfId: null, reversedBy: false, ...extra });
+    const bill = TOPUP_FORM.billableLines!({ operator: "Hormuud" }, [row("SUCCESS"), row("FAILED"), row("PENDING"), row("SUCCESS", { reversedBy: true }), row("REVERSED", { reversalOfId: "x", amount: -5 })]);
+    expect(bill).toEqual([{ description: "Top-up +252 61 111 0000 -- airtime (Hormuud, TX TX)", amount: 5 }]);
+    expect(billableTopUp({ status: "SUCCESS", reversalOfId: null, reversedBy: true })).toBe(false);
+    expect(TOPUP_FORM.handoverBlockers!({}, [row("PENDING"), row("FAILED")])).toEqual(["1 top-up(s) still pending -- record the result"]);
+    const l = (status: string | null, extra = {}) => ({ kind: "TOPUP", status, reversalOfId: null, reversedBy: null, ...extra });
+    expect([protectedLine(l("PENDING")), protectedLine(l("SUCCESS")), protectedLine(l("FAILED")), protectedLine(l(null, { reversalOfId: "x" }))]).toEqual([false, true, true, true]);
+  });
+});

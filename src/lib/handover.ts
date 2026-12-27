@@ -26,14 +26,17 @@ export async function loadHandover(jobId: string, db: Db = prisma) {
 export type HandoverRound = Awaited<ReturnType<typeof loadHandover>>[number];
 
 /** The checklist for a job, worked out from its documents and costs. */
-export async function jobChecklist(jobId: string, db: Db = prisma): Promise<{ items: ChecklistItem[]; billingTotal: number; costTotal: number }> {
+export async function jobChecklist(
+  jobId: string,
+  db: Db = prisma,
+): Promise<{ items: ChecklistItem[]; billingTotal: number; costTotal: number; orderCharges: { description: string; amount: number }[] }> {
   const job = await db.job.findUniqueOrThrow({
     where: { id: jobId },
     select: {
       status: true,
       service: { select: { code: true, category: true, formKey: true, handoverChecks: true } },
       details: true,
-      lines: { select: { data: true, status: true, reversalOfId: true, reversedBy: { select: { id: true } } } },
+      lines: { select: { data: true, status: true, amount: true, reference: true, reversalOfId: true, reversedBy: { select: { id: true } } } },
       documents: { select: { name: true, required: true, isOutput: true, received: true, waived: true } },
       expenses: {
         select: {
@@ -66,6 +69,9 @@ export async function jobChecklist(jobId: string, db: Db = prisma): Promise<{ it
     const reasons = form.handoverBlockers((job.details ?? {}) as Record<string, string | number | string[] | null>, job.lines.map((l) => ({ data: l.data, status: l.status, reversalOfId: l.reversalOfId, reversedBy: !!l.reversedBy })));
     items.push({ key: "service_rules", kind: "auto", level: "block", label: `${form.name}: order complete`, ok: reasons.length === 0, detail: reasons.length ? reasons.join("; ") : undefined });
   }
+  // Rows the service bills by itself (successful top-ups), as service charges.
+  const stored = job.lines.map((l) => ({ data: l.data, status: l.status, amount: l.amount === null ? null : Number(l.amount), reference: l.reference, reversalOfId: l.reversalOfId, reversedBy: !!l.reversedBy }));
+  const orderCharges = form?.billableLines ? form.billableLines((job.details ?? {}) as Record<string, string | number | string[] | null>, stored).filter((c) => c.amount > 0).map((c) => ({ description: c.description.slice(0, 200), amount: round2(c.amount) })) : [];
   const extra = Array.isArray(job.service.handoverChecks) ? (job.service.handoverChecks as { key?: unknown; label?: unknown }[]) : [];
   for (const c of extra) {
     if (typeof c?.key === "string" && typeof c?.label === "string" && !items.some((i) => i.key === c.key)) items.push({ key: c.key, kind: "confirm", label: c.label });
@@ -75,7 +81,7 @@ export async function jobChecklist(jobId: string, db: Db = prisma): Promise<{ it
   const billingTotal = live
     .filter((e) => e.billingType !== "NON_BILLABLE" && !isExpenseBilled((e.invoiceItem?.invoice.status as InvoiceStatus | undefined) ?? null))
     .reduce((s, e) => s + Number(e.amount) + (e.billingType === "BILLABLE_WITH_MARKUP" ? Number(e.markupAmount) : 0), 0);
-  return { items, billingTotal: round2(billingTotal), costTotal: round2(costTotal) };
+  return { items, billingTotal: round2(billingTotal), costTotal: round2(costTotal), orderCharges };
 }
 
 /** The latest accepted round's service charges that are not on a live invoice yet. */

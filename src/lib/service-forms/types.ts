@@ -95,4 +95,12 @@ export type ServiceForm = {
   validate?: (d: Details, lines: ParsedLine[]) => string[];
   /** What blocks sending the job to Finance; each string is a reason. */
   handoverBlockers?: (d: Details, lines: { data: unknown; status: string | null; reversalOfId: string | null; reversedBy: boolean }[]) => string[];
+  /**
+   * Rows billed to the customer, added to the Finance handover automatically
+   * as service charges (e.g. successful, non-reversed top-ups).
+   */
+  billableLines?: (d: Details, lines: StoredLine[]) => { description: string; amount: number }[];
 };
+
+/** A saved row as the handover and billing rules see it. */
+export type StoredLine = { data: unknown; status: string | null; amount: number | null; reference: string | null; reversalOfId: string | null; reversedBy: boolean };
