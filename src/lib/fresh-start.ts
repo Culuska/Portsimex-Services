@@ -28,6 +28,8 @@ export const CLEAR_TABLES: PlanRow[] = [
   // Money (ledger first: it points at everything below)
   { table: "ledger_lines", what: "General ledger lines", related: "ledger_transactions, accounts" },
   { table: "ledger_transactions", what: "Journal entries (automatic and manual)", related: "invoices, payments, expenses, advances, transfers" },
+  { table: "rental_extensions", what: "Rental extensions", related: "vehicle_bookings, users" },
+  { table: "vehicle_bookings", what: "Vehicle bookings on rental jobs", related: "vehicles, jobs" },
   { table: "bank_statement_lines", what: "Bank statement lines and their matches", related: "money_accounts, ledger_lines" },
   { table: "cheques", what: "Cheque register", related: "money_accounts, expense_requests" },
   { table: "expense_request_lines", what: "Expense request lines and receipts", related: "expense_requests, expenses", files: "receiptUrl (private storage)" },
@@ -62,6 +64,7 @@ export const CLEAR_TABLES: PlanRow[] = [
 
 // Kept as they are.
 export const KEEP_TABLES: PlanRow[] = [
+  { table: "vehicles", what: "Fleet vehicles", related: "vendors" },
   { table: "client_rates", what: "Customer agreements (agreed rates)", related: "clients, service_definitions", files: "documentUrl (private storage)" },
   { table: "users", what: "User accounts, password hashes, two-factor", related: "access_profiles" },
   { table: "access_profiles", what: "Roles and permissions", related: "users" },

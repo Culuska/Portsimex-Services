@@ -26,6 +26,7 @@ import SubmissionsCard from "./SubmissionsCard";
 import { HandoverCard } from "./HandoverCard";
 import { HandlingCard } from "./HandlingCard";
 import { OrderCard } from "./OrderCard";
+import { VehicleBookingsCard } from "./VehicleBookingsCard";
 import { ExemptionCard } from "./ExemptionCard";
 import { lineMinistries } from "@/lib/exemption-offices";
 import { DangerousGoodsCard } from "./DangerousGoodsCard";
@@ -595,6 +596,16 @@ export default async function JobPage({ params, searchParams }: { params: Promis
           </Fold>
 
           {isExemption && <ExemptionCard jobId={job.id} details={details} route={exemptionRoute} canEdit={hasPermission(me.grant, "jobs.manage") && job.status !== "CLOSED" && job.status !== "CANCELLED"} />}
+
+          {job.service.category === "VEHICLE" && (
+            <VehicleBookingsCard
+              jobId={job.id}
+              details={details}
+              canWork={hasPermission(me.grant, "jobs.manage") && job.status !== "CLOSED" && job.status !== "CANCELLED" && job.status !== "COMPLETED"}
+              canSupervise={hasPermission(me.grant, "jobs.supervise")}
+              meId={me.id}
+            />
+          )}
 
           <MoneyRequestsCard
             jobId={job.id}

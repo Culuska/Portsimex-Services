@@ -421,6 +421,10 @@ model User {
   statementLinesAdded   BankStatementLine[] @relation("StatementLineCreatedBy")
   statementLinesMatched BankStatementLine[] @relation("StatementLineMatchedBy")
 
+  vehicleBookingsMade     VehicleBooking[]  @relation("VehicleBookingCreatedBy")
+  rentalExtensionsAsked   RentalExtension[] @relation("RentalExtensionRequestedBy")
+  rentalExtensionsDecided RentalExtension[] @relation("RentalExtensionDecidedBy")
+
   @@map("users")
 }
 
@@ -562,6 +566,8 @@ model Vendor {
   handlingRecords  HandlingRecord[]
 
   expenseRequestLines ExpenseRequestLine[]
+
+  vehicles Vehicle[]
 
   @@map("vendors")
 }
@@ -1483,6 +1489,7 @@ model Job {
   handling         HandlingRecord[]
   lines            JobLine[]
   expenseRequests  ExpenseRequest[]
+  vehicleBookings  VehicleBooking[]
 
   @@index([clientId, status])
   @@index([serviceId, status])
@@ -2273,4 +2280,99 @@ model BankStatementLine {
 
   @@index([moneyAccountId, date])
   @@map("bank_statement_lines")
+}
+
+// ---------------------------------------------------------------------------
+// Car rental fleet: company (or hired) vehicles, booked on rental jobs for a
+// period. A vehicle is never booked twice for overlapping dates; a rental
+// is extended only with a manager's approval.
+// ---------------------------------------------------------------------------
+
+enum VehicleOwnership {
+  OWNED
+  HIRED
+}
+
+model Vehicle {
+  id              String           @id @default(cuid())
+  plate           String           @unique
+  vehicleType     String
+  makeModel       String?
+  seats           Int?
+  ownership       VehicleOwnership @default(OWNED)
+  insuranceExpiry DateTime?
+  serviceDue      DateTime?
+  active          Boolean          @default(true)
+  notes           String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  // Hired vehicles: who they are hired from.
+  vendor   Vendor? @relation(fields: [vendorId], references: [id])
+  vendorId String?
+
+  bookings VehicleBooking[]
+
+  @@map("vehicles")
+}
+
+enum VehicleBookingStatus {
+  BOOKED
+  OUT
+  RETURNED
+  CANCELLED
+}
+
+model VehicleBooking {
+  id           String               @id @default(cuid())
+  startsAt     DateTime
+  endsAt       DateTime
+  status       VehicleBookingStatus @default(BOOKED)
+  handedOutAt  DateTime?
+  returnedAt   DateTime?
+  cancelReason String?
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  vehicle   Vehicle @relation(fields: [vehicleId], references: [id])
+  vehicleId String
+
+  job   Job    @relation(fields: [jobId], references: [id])
+  jobId String
+
+  createdBy   User   @relation("VehicleBookingCreatedBy", fields: [createdById], references: [id])
+  createdById String
+
+  extensions RentalExtension[]
+
+  @@index([vehicleId, startsAt])
+  @@index([jobId])
+  @@map("vehicle_bookings")
+}
+
+enum RentalExtensionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model RentalExtension {
+  id           String                @id @default(cuid())
+  newEndsAt    DateTime
+  reason       String
+  status       RentalExtensionStatus @default(PENDING)
+  createdAt    DateTime              @default(now())
+  decidedAt    DateTime?
+  decisionNote String?
+
+  booking   VehicleBooking @relation(fields: [bookingId], references: [id])
+  bookingId String
+
+  requestedBy   User    @relation("RentalExtensionRequestedBy", fields: [requestedById], references: [id])
+  requestedById String
+  decidedBy     User?   @relation("RentalExtensionDecidedBy", fields: [decidedById], references: [id])
+  decidedById   String?
+
+  @@index([bookingId])
+  @@map("rental_extensions")
 }
