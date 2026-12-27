@@ -18,7 +18,7 @@ import { applyFreightRoute } from "@/lib/workflow";
 import { FREIGHT_MODE_LABELS, freightKindOf, type FreightMode } from "@/lib/freight-procedures";
 import { canHaveLinkedExemption, isExemptionService } from "@/lib/exemption-procedure";
 import { serviceForm } from "@/lib/service-forms";
-import { parseServiceForm, readFormData, summarizeOrder } from "@/lib/service-forms/engine";
+import { parseServiceForm, readFormData } from "@/lib/service-forms/engine";
 import { applyOrderToNewJob, optionLists, saveRequestOrder, type OrderPayload } from "@/lib/service-forms/server";
 import { isFreightMode } from "@/lib/freight-procedures";
 
@@ -108,9 +108,7 @@ export async function createWorkAction(_prev: State, formData: FormData): Promis
       // Kept on the request until a manager approves and the job opens.
       if (order) {
         const line = await tx.serviceRequestLine.findFirstOrThrow({ where: { serviceRequestId: sr.id, serviceId: service.id } });
-        const kept = await saveRequestOrder(tx, line.id, order);
-        // Before the order-details database update: keep it readable on the request instead.
-        if (!kept && form) await tx.serviceRequest.update({ where: { id: sr.id }, data: { description: `${description}\n\nOrder details:\n${summarizeOrder(form, order)}` } });
+        await saveRequestOrder(tx, line.id, order);
       }
       return { srId: sr.id, jobId: null as string | null };
     }

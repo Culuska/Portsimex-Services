@@ -135,30 +135,16 @@ export async function applyOrderToNewJob(tx: Prisma.TransactionClient, jobId: st
 }
 
 // ---------------------------------------------------------------------------
-// Order details on a request line, until the job opens. The column comes
-// with migration 20261227150000; before it is applied these do nothing.
+// Order details on a request line, until the job opens.
 // ---------------------------------------------------------------------------
 
-let columnKnown: boolean | null = null;
-async function hasFormColumn(db: Db) {
-  if (columnKnown) return true;
-  const r = await db.$queryRawUnsafe<{ n: bigint }[]>(
-    `SELECT count(*) AS n FROM information_schema.columns WHERE table_name = 'service_request_lines' AND column_name = 'formData'`,
-  );
-  columnKnown = Number(r[0]?.n ?? 0) > 0;
-  return columnKnown;
-}
-
-export async function saveRequestOrder(db: Db, lineId: string, payload: OrderPayload): Promise<boolean> {
-  if (!(await hasFormColumn(db))) return false;
-  await db.$executeRawUnsafe(`UPDATE service_request_lines SET "formData" = $1::jsonb WHERE id = $2`, JSON.stringify(payload), lineId);
-  return true;
+export async function saveRequestOrder(db: Db, lineId: string, payload: OrderPayload) {
+  await db.serviceRequestLine.update({ where: { id: lineId }, data: { formData: payload as unknown as Prisma.InputJsonValue } });
 }
 
 export async function readRequestOrder(db: Db, lineId: string): Promise<OrderPayload | null> {
-  if (!(await hasFormColumn(db))) return null;
-  const r = await db.$queryRawUnsafe<{ formData: unknown }[]>(`SELECT "formData" FROM service_request_lines WHERE id = $1`, lineId);
-  const v = r[0]?.formData as Partial<OrderPayload> | undefined;
+  const line = await db.serviceRequestLine.findUnique({ where: { id: lineId }, select: { formData: true } });
+  const v = line?.formData as Partial<OrderPayload> | undefined;
   if (!v || typeof v !== "object" || !v.details) return null;
   return { details: v.details, lines: Array.isArray(v.lines) ? v.lines : [] };
 }

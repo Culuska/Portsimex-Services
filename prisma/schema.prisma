@@ -1316,6 +1316,8 @@ model ServiceRequest {
 model ServiceRequestLine {
   id    String  @id @default(cuid())
   notes String?
+  // The service's order form answers and rows, kept until the job opens.
+  formData Json @default("{}")
 
   serviceRequest   ServiceRequest @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
   serviceRequestId String
