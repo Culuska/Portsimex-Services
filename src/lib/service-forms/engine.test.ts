@@ -125,3 +125,37 @@ describe("reading form data", () => {
     expect(displayValue({ key: "x", label: "x", type: "yesno" }, "no")).toBe("No");
   });
 });
+
+import { EXPORT_FORM } from "./forms/export";
+
+describe("export form", () => {
+  const base = {
+    originCity: "Hargeisa",
+    departurePoint: "Berbera Port",
+    mode: "SEA",
+    destinationCountry: "UAE",
+    cargoReadyDate: "2027-01-10",
+    shipmentType: "Break-bulk",
+    weightKg: "12000",
+    commodity: "Frankincense",
+    cargoValue: "40000",
+    currency: "USD",
+    shipper: "Somali Gum Co.",
+    consignee: "Dubai Trading LLC",
+    pickup: "no",
+    exportDocs: "no",
+  };
+  const lists = { ARRIVAL_POINTS: ["Berbera Port"] };
+  it("parses an order; pickup details only when Portsimex collects", () => {
+    const r = parseServiceForm(EXPORT_FORM, { ...base, pickupAddress: "ignored" }, [], lists);
+    expect(r.errors).toEqual([]);
+    expect(r.details).not.toHaveProperty("pickupAddress");
+    const r2 = parseServiceForm(EXPORT_FORM, { ...base, pickup: "yes" }, [], lists);
+    expect(r2.errors).toEqual(expect.arrayContaining(["Pickup address is required.", "Pickup date is required."]));
+  });
+  it("certificates are a checked list", () => {
+    const ok = parseServiceForm(EXPORT_FORM, { ...base, certificates: ["Certificate of origin", "Phytosanitary certificate"] }, [], lists);
+    expect(ok.details.certificates).toEqual(["Certificate of origin", "Phytosanitary certificate"]);
+    expect(parseServiceForm(EXPORT_FORM, { ...base, certificates: ["Made up"] }, [], lists).errors[0]).toMatch(/not one of the choices/);
+  });
+});
