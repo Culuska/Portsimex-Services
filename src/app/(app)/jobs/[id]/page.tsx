@@ -26,6 +26,7 @@ import SubmissionsCard from "./SubmissionsCard";
 import { HandoverCard } from "./HandoverCard";
 import { HandlingCard } from "./HandlingCard";
 import { OrderCard } from "./OrderCard";
+import { DangerousGoodsCard } from "./DangerousGoodsCard";
 import { MoneyRequestsCard } from "./MoneyRequestsCard";
 import { serviceForm } from "@/lib/service-forms";
 import { optionLists } from "@/lib/service-forms/server";
@@ -172,6 +173,9 @@ export default async function JobPage({ params, searchParams }: { params: Promis
   return (
     <div>
       <FoldOpener />
+      <div className="mb-4 empty:hidden">
+        <DangerousGoodsCard jobId={job.id} details={details} canReview={hasPermission(me.grant, "jobs.supervise")} />
+      </div>
       <RecordChain
         items={[
           { label: job.client.name, href: `/clients/${job.clientId}` },

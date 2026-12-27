@@ -34,6 +34,7 @@ export default function WorkForm({
   meId,
   approveNow,
   defaultClientId,
+  defaultServiceId,
 }: {
   clients: { id: string; name: string }[];
   services: Service[];
@@ -43,10 +44,11 @@ export default function WorkForm({
   meId: string;
   approveNow: boolean;
   defaultClientId?: string;
+  defaultServiceId?: string;
 }) {
   const [state, formAction, pending] = useActionState(createWorkAction, { error: null });
   const [clientId, setClientId] = useState(defaultClientId ?? "");
-  const [serviceId, setServiceId] = useState("");
+  const [serviceId, setServiceId] = useState(defaultServiceId ?? "");
   const [mode, setMode] = useState("");
   const service = services.find((s) => s.id === serviceId);
   const groups = [...new Set(services.map((s) => s.group))];

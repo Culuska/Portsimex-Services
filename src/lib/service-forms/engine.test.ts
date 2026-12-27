@@ -135,6 +135,7 @@ describe("export form", () => {
     mode: "SEA",
     destinationCountry: "UAE",
     cargoReadyDate: "2027-01-10",
+    dangerousGoods: "no",
     shipmentType: "Break-bulk",
     weightKg: "12000",
     commodity: "Frankincense",
@@ -313,5 +314,17 @@ describe("top-up form", () => {
     expect(TOPUP_FORM.handoverBlockers!({}, [row("PENDING"), row("FAILED")])).toEqual(["1 top-up(s) still pending -- record the result"]);
     const l = (status: string | null, extra = {}) => ({ kind: "TOPUP", status, reversalOfId: null, reversedBy: null, ...extra });
     expect([protectedLine(l("PENDING")), protectedLine(l("SUCCESS")), protectedLine(l("FAILED")), protectedLine(l(null, { reversalOfId: "x" }))]).toEqual([false, true, true, true]);
+  });
+});
+
+describe("import / export shipment details", () => {
+  it("export asks about dangerous goods; equipment and vehicle only when collecting / delivering", () => {
+    const base = { originCity: "Hargeisa", departurePoint: "Berbera Port", mode: "SEA", destinationCountry: "UAE", cargoReadyDate: "2027-01-10", shipmentType: "Break-bulk", weightKg: "12000", commodity: "Livestock feed", shipper: "Acme", consignee: "Gulf Co", pickup: "no", exportDocs: "no" };
+    const lists = { VEHICLE_TYPES: ["Heavy truck"] };
+    const dg = parseServiceForm(EXPORT_FORM, { ...base, dangerousGoods: "yes" }, [], lists);
+    expect(dg.errors).toContain("UN number is required.");
+    const r = parseServiceForm(EXPORT_FORM, { ...base, dangerousGoods: "no", loadingEquipment: ["Crane"], freightBookedBy: "Portsimex" }, [], lists);
+    expect(r.details).not.toHaveProperty("loadingEquipment");
+    expect(r.details.freightBookedBy).toBe("Portsimex");
   });
 });

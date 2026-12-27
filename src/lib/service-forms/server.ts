@@ -112,7 +112,16 @@ export async function saveOrder(tx: Prisma.TransactionClient, jobId: string, for
       else await tx.jobLine.create({ data: { ...data, jobId, kind, createdById: userId } });
     }
   }
-  await tx.job.update({ where: { id: jobId }, data: { details: { ...detailsOf(job.details), ...payload.details } as Prisma.InputJsonValue } });
+  const before = detailsOf(job.details);
+  const merged: Record<string, unknown> = { ...before, ...payload.details };
+  // A form question left out of the new answers is hidden (or emptied) now:
+  // its old answer is removed, so hidden fields never stay saved.
+  for (const f of form.sections.flatMap((sec) => sec.fields)) if (!(f.key in payload.details)) delete merged[f.key];
+  // A changed dangerous-goods answer needs a fresh manager review.
+  if (["dangerousGoods", "unNumber", "dgClass"].some((k) => String(before[k] ?? "") !== String(merged[k] ?? ""))) {
+    for (const k of ["dgReviewedAt", "dgReviewedById", "dgReviewedBy", "dgReviewNote"]) delete merged[k];
+  }
+  await tx.job.update({ where: { id: jobId }, data: { details: merged as Prisma.InputJsonValue } });
   return null;
 }
 

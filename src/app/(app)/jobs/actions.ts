@@ -1,5 +1,6 @@
 "use server";
 
+import { dgPending } from "@/lib/shipment-direction";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import type { Prisma } from "@/generated/prisma/client";
@@ -172,6 +173,8 @@ export async function completeStageAction(jobId: string, stageId: string, _prev:
   const job = await loadJob(jobId);
   const stage = job.stages.find((s) => s.id === stageId);
   if (!stage) return { error: "Stage not found." };
+  // Dangerous goods: a manager reviews the handling before any work step is done.
+  if (dgPending(detailsOf(job.details))) return { error: "This shipment has dangerous goods -- a manager has to review them (box at the top of the job) before work starts." };
   const blocker = checkCompleteStage(stage, job.stages, job.documents, job.status) ?? (isExemptionService(job.service.code) ? exemptionEvidenceBlocker(stage.name, job.documents) : null);
   if (blocker) return { error: blocker };
   const note = String(formData.get("note") ?? "").trim() || null;

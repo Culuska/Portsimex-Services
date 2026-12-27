@@ -10,9 +10,9 @@ import WorkForm from "./WorkForm";
 import { serviceForm } from "@/lib/service-forms";
 import { optionLists } from "@/lib/service-forms/server";
 
-export default async function NewWorkPage({ searchParams }: { searchParams: Promise<{ clientId?: string }> }) {
+export default async function NewWorkPage({ searchParams }: { searchParams: Promise<{ clientId?: string; service?: string }> }) {
   const me = await requirePermission("requests.manage");
-  const { clientId } = await searchParams;
+  const { clientId, service: serviceCode } = await searchParams;
   const [clients, services, users, lists] = await Promise.all([
     prisma.client.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
     activeServices(),
@@ -48,6 +48,8 @@ export default async function NewWorkPage({ searchParams }: { searchParams: Prom
         meId={me.id}
         approveNow={approveNow}
         defaultClientId={clients.some((c) => c.id === clientId) ? clientId : undefined}
+        // ?service=IMPORT (from the Import / Export pages) picks the service.
+        defaultServiceId={serviceCode ? services.find((s) => s.code === serviceCode)?.id : undefined}
       />
     </div>
   );

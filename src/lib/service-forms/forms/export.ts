@@ -42,6 +42,9 @@ export const EXPORT_FORM: ServiceForm = {
         { key: "shipper", label: "Shipper (in Somalia)", type: "text", required: true },
         { key: "consignee", label: "Consignee abroad", type: "text", required: true },
         { key: "consigneeAddress", label: "Consignee address", type: "textarea", wide: true },
+        { key: "buyer", label: "Buyer (if not the consignee)", type: "text" },
+        { key: "freightBookedBy", label: "Who books the freight", type: "select", options: ["Portsimex", "The customer", "The supplier / shipper"] },
+        { key: "carrier", label: "Shipping line / airline", type: "text" },
       ],
     },
     {
@@ -51,6 +54,17 @@ export const EXPORT_FORM: ServiceForm = {
         { key: "pickupAddress", label: "Pickup address", type: "textarea", required: true, showIf: { field: "pickup", equals: "yes" }, wide: true },
         { key: "pickupDate", label: "Pickup date", type: "date", required: true, showIf: { field: "pickup", equals: "yes" } },
         { key: "pickupContact", label: "Contact at pickup (name, phone)", type: "text", showIf: { field: "pickup", equals: "yes" } },
+        { key: "pickupVehicle", label: "Collection vehicle", type: "select", optionList: "VEHICLE_TYPES", showIf: { field: "pickup", equals: "yes" } },
+        { key: "loadingEquipment", label: "Loading at pickup", type: "multiselect", options: ["Forklift", "Crane", "Labour"], showIf: { field: "pickup", equals: "yes" } },
+      ],
+    },
+    {
+      title: "Special handling",
+      fields: [
+        { key: "dangerousGoods", label: "Dangerous goods?", type: YN, required: true },
+        { key: "unNumber", label: "UN number", type: "text", required: true, showIf: { field: "dangerousGoods", equals: "yes" }, placeholder: "UN1234" },
+        { key: "dgClass", label: "Dangerous goods class", type: "select", options: ["1 Explosives", "2 Gases", "3 Flammable liquids", "4 Flammable solids", "5 Oxidizers", "6 Toxic", "7 Radioactive", "8 Corrosive", "9 Miscellaneous"], required: true, showIf: { field: "dangerousGoods", equals: "yes" } },
+        { key: "dgNotes", label: "Safety data sheet / handling notes", type: "textarea", showIf: { field: "dangerousGoods", equals: "yes" }, wide: true },
       ],
     },
     {
