@@ -188,3 +188,39 @@ describe("MEV form", () => {
     expect(MEV_FORM.handoverBlockers!(d, both)).toEqual([]);
   });
 });
+
+import { EXPEDITION_FORM } from "./forms/expedition";
+import { IMMIGRATION_FORM } from "./forms/immigration";
+
+describe("expedition form", () => {
+  const no = { airportPickup: "no", accommodation: "no", groundTransport: "no", meals: "no", security: "no", interpreter: "no", domesticFlights: "no" };
+  const base = { people: "5", internationalStaff: "3", nationalStaff: "2", destinations: "Mogadishu, Baidoa", startDate: "2027-02-01", endDate: "2027-02-07", purpose: "Assessment", teamLeader: "Dr. Ali", ...no };
+  it("staff breakdown must equal the total", () => {
+    expect(parseServiceForm(EXPEDITION_FORM, base, [], {}).errors).toEqual([]);
+    expect(parseServiceForm(EXPEDITION_FORM, { ...base, nationalStaff: "1" }, [], {}).errors[0]).toMatch(/must equal the number of people \(5\)/);
+  });
+  it("end date after start; passenger list must match when given", () => {
+    expect(parseServiceForm(EXPEDITION_FORM, { ...base, endDate: "2027-01-01" }, [], {}).errors).toContain("The end date is before the start date.");
+    const rows = [{ values: { fullName: "A", staffType: "International" } }, { values: { fullName: "B", staffType: "National" } }];
+    expect(parseServiceForm(EXPEDITION_FORM, base, rows, {}).errors).toContain("The passenger list has 2 people; the mission has 5.");
+  });
+  it("service details only when the service is wanted", () => {
+    const r = parseServiceForm(EXPEDITION_FORM, { ...base, security: "yes" }, [], {});
+    expect(r.errors).toContain("Escort size (guards / vehicles) is required.");
+    expect(parseServiceForm(EXPEDITION_FORM, { ...base, languages: "Somali" }, [], {}).details).not.toHaveProperty("languages");
+  });
+});
+
+describe("immigration form", () => {
+  const base = { serviceType: "Visa extension", applicantCount: "1", duration: "3 months", organisation: "WFP" };
+  const lists = { DURATIONS: ["3 months"], GOVERNMENT_OFFICES: ["Immigration Department"] };
+  const row = { values: { fullName: "A B", nationality: "Ugandan", passportNo: "B123", passportExpiry: "2031-01-01" } };
+  it("employer letter asked only for work / residence permits", () => {
+    expect(parseServiceForm(IMMIGRATION_FORM, base, [row], lists).errors).toEqual([]);
+    expect(parseServiceForm(IMMIGRATION_FORM, { ...base, serviceType: "Work permit" }, [row], lists).errors).toContain("Employer letter provided? is required.");
+  });
+  it("blocks Finance until every applicant has an outcome", () => {
+    expect(IMMIGRATION_FORM.handoverBlockers!({ applicantCount: 1 }, [{ data: { outcome: "Pending" }, status: "Pending", reversalOfId: null, reversedBy: false }])).toEqual(["1 applicant(s) without an outcome"]);
+    expect(IMMIGRATION_FORM.handoverBlockers!({ applicantCount: 1 }, [{ data: { outcome: "Approved" }, status: "Approved", reversalOfId: null, reversedBy: false }])).toEqual([]);
+  });
+});

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { createWorkAction } from "../actions";
 import ServiceFormFields, { type ClientFormSpec } from "@/components/ServiceFormFields";
 
@@ -53,7 +53,15 @@ export default function WorkForm({
   let n = 3;
 
   return (
-    <form action={formAction} className="flex max-w-3xl flex-col gap-4">
+    <form
+      className="flex max-w-3xl flex-col gap-4"
+      // Sent by hand so an error from the server keeps every answer typed.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        startTransition(() => formAction(data));
+      }}
+    >
       <Step n={1} title="Who is the customer?" done={!!clientId}>
         <div className="flex flex-wrap items-center gap-3">
           <select name="clientId" required value={clientId} onChange={(e) => setClientId(e.target.value)} className={`${input} max-w-md`} aria-label="Customer">

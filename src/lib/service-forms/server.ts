@@ -31,6 +31,8 @@ export async function optionLists(db: Db = prisma): Promise<Record<string, strin
   const items = await db.optionListItem.findMany({ where: { active: true }, orderBy: [{ listKey: "asc" }, { sortOrder: "asc" }, { label: "asc" }] });
   const out: Record<string, string[]> = {};
   for (const i of items) (out[i.listKey] ??= []).push(i.value);
+  // Government offices come from the existing list (Settings -> Government offices).
+  out.GOVERNMENT_OFFICES = (await db.governmentAgency.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { name: true } })).map((a) => a.name);
   return out;
 }
 

@@ -3,11 +3,15 @@ import type { FormKey, ServiceForm } from "./types";
 import { IMPORT_FORM } from "./forms/import";
 import { EXPORT_FORM } from "./forms/export";
 import { MEV_FORM } from "./forms/mev";
+import { IMMIGRATION_FORM } from "./forms/immigration";
+import { EXPEDITION_FORM } from "./forms/expedition";
 
 export const SERVICE_FORMS: Partial<Record<FormKey, ServiceForm>> = {
   IMPORT: IMPORT_FORM,
   EXPORT: EXPORT_FORM,
   MEV: MEV_FORM,
+  IMMIGRATION: IMMIGRATION_FORM,
+  EXPEDITION: EXPEDITION_FORM,
 };
 
 export function serviceForm(formKey: string | null | undefined): ServiceForm | null {

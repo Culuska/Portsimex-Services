@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { startTransition, useActionState, useEffect, useRef } from "react";
 
 type State = { error: string | null };
 
@@ -46,14 +46,16 @@ export default function ActionForm({
   return (
     <form
       ref={ref}
-      action={formAction}
       className={className}
+      // Sent by hand (not <form action>) so React doesn't clear what was
+      // typed when the server answers with an error; on success the effect
+      // above clears it (unless keepValues).
       onSubmit={(e) => {
-        if (confirmMessage && !confirm(confirmMessage)) {
-          e.preventDefault();
-          return;
-        }
+        e.preventDefault();
+        if (confirmMessage && !confirm(confirmMessage)) return;
         submitted.current = true;
+        const data = new FormData(e.currentTarget);
+        startTransition(() => formAction(data));
       }}
     >
       <fieldset disabled={readOnly} className="contents">
