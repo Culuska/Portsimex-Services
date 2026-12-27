@@ -19,6 +19,8 @@ type Submission = {
   notes: string | null;
   agency: { id: string; name: string; office: string | null; contactName: string | null; contactPhone: string | null };
   officer: { name: string } | null;
+  collectedAt: Date | null;
+  collectedBy: { name: string } | null;
   followUps: { id: string; followedUpAt: Date; contact: string | null; outcome: string; nextAction: string | null; by: { name: string } | null }[];
 };
 
@@ -82,6 +84,11 @@ export default function SubmissionsCard({
                 <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_STYLE[s.status]}`}>{SUBMISSION_STATUS_LABELS[s.status]}</span>
               </div>
               {s.documentsSubmitted.length > 0 && <p className="mt-2 text-xs text-zinc-500">Documents submitted: {s.documentsSubmitted.join(", ")}</p>}
+              {s.collectedAt && (
+                <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-400">
+                  Answer collected {formatDate(s.collectedAt)} by {s.collectedBy?.name ?? "—"}
+                </p>
+              )}
               {s.response && (
                 <p className="mt-2 text-sm text-zinc-700 dark:text-zinc-300">
                   <span className="text-xs text-zinc-500">Response{s.respondedAt ? ` (${formatDate(s.respondedAt)})` : ""}: </span>
@@ -134,6 +141,23 @@ export default function SubmissionsCard({
                           <textarea name="response" rows={2} placeholder="Ministry / office response (required for rejection or information request)" className={fieldClass} />
                           <input name="nextAction" placeholder="Next action (optional)" className={fieldClass} />
                           <label className="text-xs text-zinc-500">Next follow-up (if still open)<input type="date" name="nextFollowUpAt" className={`${fieldClass} mt-1 w-full`} /></label>
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="text-xs text-zinc-500">
+                              Answer collected on
+                              <input type="date" name="collectedAt" className={`${fieldClass} mt-1 w-full`} />
+                            </label>
+                            <label className="text-xs text-zinc-500">
+                              Collected by
+                              <select name="collectedById" defaultValue={defaultOfficerId ?? ""} className={`${fieldClass} mt-1 w-full`}>
+                                <option value="">—</option>
+                                {users.map((u) => (
+                                  <option key={u.id} value={u.id}>
+                                    {u.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
                         </ActionForm>
                       </div>
                     </details>

@@ -1,6 +1,7 @@
 "use server";
 
 import { dgPending } from "@/lib/shipment-direction";
+import { lineMinistries } from "@/lib/exemption-offices";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import type { Prisma } from "@/generated/prisma/client";
@@ -175,7 +176,7 @@ export async function completeStageAction(jobId: string, stageId: string, _prev:
   if (!stage) return { error: "Stage not found." };
   // Dangerous goods: a manager reviews the handling before any work step is done.
   if (dgPending(detailsOf(job.details))) return { error: "This shipment has dangerous goods -- a manager has to review them (box at the top of the job) before work starts." };
-  const blocker = checkCompleteStage(stage, job.stages, job.documents, job.status) ?? (isExemptionService(job.service.code) ? exemptionEvidenceBlocker(stage.name, job.documents) : null);
+  const blocker = checkCompleteStage(stage, job.stages, job.documents, job.status) ?? (isExemptionService(job.service.code) ? exemptionEvidenceBlocker(stage.name, job.documents, detailsOf(job.details)) : null);
   if (blocker) return { error: blocker };
   const note = String(formData.get("note") ?? "").trim() || null;
   await advanceStage(job, stage, "DONE", user, note);
@@ -674,7 +675,9 @@ export async function setExemptionRouteAction(jobId: string, _prev: State, formD
   const job = await prisma.job.findUniqueOrThrow({ where: { id: jobId }, include: { stages: true, documents: true, service: true } });
   if (!isExemptionService(job.service.code)) return { error: "This job is not a tax / duty exemption." };
   if (!isJobActive(job.status)) return { error: `The job is ${job.status.toLowerCase()}.` };
-  const route = parseRoute(formData.getAll("ministries"));
+  // Only line ministries the admin has set up (plus any already on this job's route).
+  const offered = [...new Set([...(await lineMinistries()), ...(jobExemptionRoute(detailsOf(job.details)) ?? [])])];
+  const route = parseRoute(formData.getAll("ministries"), offered);
   const details = detailsOf(job.details);
   const current = jobExemptionRoute(details);
   if (current && current.join() === route.join()) return { error: "The job already follows that route." };

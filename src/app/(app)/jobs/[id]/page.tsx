@@ -17,7 +17,7 @@ import {
   slaState,
 } from "@/lib/job-rules";
 import { parseFields, SERVICE_CATEGORY_LABELS } from "@/lib/service-templates";
-import { canHaveLinkedExemption, exemptionStageHint, isExemptionService, jobExemptionRoute, LINE_MINISTRIES, MINISTRY_NAMES, requesterSuggestions, routeLabel } from "@/lib/exemption-procedure";
+import { canHaveLinkedExemption, exemptionStageHint, isExemptionService, jobExemptionRoute, MINISTRY_NAMES, requesterSuggestions, routeLabel } from "@/lib/exemption-procedure";
 import { FREIGHT_MODES, FREIGHT_MODE_ICONS, FREIGHT_MODE_LABELS, freightKindOf, jobFields, jobFreightMode, procedureLabel, stageHint } from "@/lib/freight-procedures";
 import { activeAgencies } from "@/lib/agencies";
 import { caseStatusLabel, deriveCaseStatus } from "@/lib/case-status";
@@ -26,6 +26,8 @@ import SubmissionsCard from "./SubmissionsCard";
 import { HandoverCard } from "./HandoverCard";
 import { HandlingCard } from "./HandlingCard";
 import { OrderCard } from "./OrderCard";
+import { ExemptionCard } from "./ExemptionCard";
+import { lineMinistries } from "@/lib/exemption-offices";
 import { DangerousGoodsCard } from "./DangerousGoodsCard";
 import { MoneyRequestsCard } from "./MoneyRequestsCard";
 import { serviceForm } from "@/lib/service-forms";
@@ -86,7 +88,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
       tasks: { orderBy: [{ status: "asc" }, { dueDate: { sort: "asc", nulls: "last" } }], include: { assignee: true } },
       submissions: {
         orderBy: { submittedAt: "desc" },
-        include: { agency: true, officer: true, followUps: { orderBy: { followedUpAt: "desc" }, include: { by: true } } },
+        include: { agency: true, officer: true, collectedBy: { select: { name: true } }, followUps: { orderBy: { followedUpAt: "desc" }, include: { by: true } } },
       },
       ...jobFinanceSelect,
     },
@@ -136,6 +138,8 @@ export default async function JobPage({ params, searchParams }: { params: Promis
   const canSetRoute = !!freightKind && active && hasPermission(me.grant, "jobs.manage") && (!workStarted || isManager);
   const isExemption = isExemptionService(job.service.code);
   const exemptionRoute = isExemption ? jobExemptionRoute(details) : null;
+  // Line ministries the admin set up in Government offices (plus any already on this job's route).
+  const routeOptions = isExemption ? [...new Set([...(await lineMinistries()), ...(exemptionRoute ?? [])])] : [];
   const canSetExemptionRoute = isExemption && active && hasPermission(me.grant, "jobs.manage") && (!workStarted || isManager);
   const canWork = active && hasPermission(me.grant, "jobs.manage");
   const linkedJobId = typeof details.linkedJobId === "string" ? details.linkedJobId : null;
@@ -326,12 +330,13 @@ export default async function JobPage({ params, searchParams }: { params: Promis
                 {canSetExemptionRoute ? (
                   <ActionForm action={setExemptionRouteAction.bind(null, job.id)} submitLabel={exemptionRoute ? "Change route" : "Load ministry route"} className="mt-3 flex flex-col gap-3" buttonClassName={btnPrimary}>
                     <div className="flex flex-wrap gap-2">
-                      {LINE_MINISTRIES.map((m) => (
+                      {routeOptions.map((m) => (
                         <label key={m} className="flex cursor-pointer items-center gap-2 rounded-full border border-zinc-300 bg-white px-3 py-1 text-sm has-[:checked]:border-violet-500 has-[:checked]:bg-violet-100 dark:border-zinc-700 dark:bg-zinc-900 dark:has-[:checked]:bg-violet-900/40">
                           <input type="checkbox" name="ministries" value={m} defaultChecked={exemptionRoute?.includes(m)} />
-                          {MINISTRY_NAMES[m]}
+                          {m}
                         </label>
                       ))}
+                      {routeOptions.length === 0 && <span className="text-xs text-zinc-500">No line ministries set up -- mark them in Government offices.</span>}
                       <span className="self-center text-xs text-zinc-500">→ then {MINISTRY_NAMES.FINANCE}</span>
                     </div>
                   </ActionForm>
@@ -588,6 +593,8 @@ export default async function JobPage({ params, searchParams }: { params: Promis
               </div>
             )}
           </Fold>
+
+          {isExemption && <ExemptionCard jobId={job.id} details={details} route={exemptionRoute} canEdit={hasPermission(me.grant, "jobs.manage") && job.status !== "CLOSED" && job.status !== "CANCELLED"} />}
 
           <MoneyRequestsCard
             jobId={job.id}

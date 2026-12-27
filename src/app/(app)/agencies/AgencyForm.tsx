@@ -20,6 +20,7 @@ export type AgencyDefaults = {
   notes: string;
   followUpDays: number;
   active: boolean;
+  exemptionRole?: string | null;
 };
 
 export default function AgencyForm({ action, defaults, readOnly }: { action: (s: State, f: FormData) => Promise<State>; defaults: AgencyDefaults; readOnly?: boolean }) {
@@ -44,6 +45,16 @@ export default function AgencyForm({ action, defaults, readOnly }: { action: (s:
             <span className="text-xs font-normal text-zinc-500">Default gap before the next follow-up after a submission or follow-up.</span>
           </label>
           <label className="flex items-center gap-2 self-end text-sm text-zinc-700 dark:text-zinc-300"><input type="checkbox" name="active" defaultChecked={defaults.active} /> Active</label>
+          <label className={`${lbl} sm:col-span-2`}>
+            Duty-exemption route
+            <select name="exemptionRole" defaultValue={defaults.exemptionRole ?? ""} className={input}>
+              <option value="">Not on the exemption route</option>
+              <option value="FIRST">Foreign Affairs -- receives every file first</option>
+              <option value="LINE">Line ministry -- can be chosen on a job&apos;s route</option>
+              <option value="FINAL">Ministry of Finance -- final decision</option>
+            </select>
+            <span className="text-xs font-normal text-zinc-500">Line ministries appear as choices when an exemption job&apos;s route is set.</span>
+          </label>
         </div>
       </fieldset>
       {state.error && <p className="text-sm text-red-600 dark:text-red-400">{state.error}</p>}

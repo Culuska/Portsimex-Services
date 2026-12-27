@@ -2,12 +2,15 @@ import { hasPermission } from "@/lib/permission-catalog";
 import { requirePermission } from "@/lib/session";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { ensureExemptionOffices } from "@/lib/exemption-offices";
 import { ensureAgencies } from "@/lib/agencies";
 import { Badge, ButtonLink, Card, EmptyState, PageHeader } from "@/components/ui";
 
 export default async function AgenciesPage() {
   const me = await requirePermission("jobs.view", "agencies.manage");
   await ensureAgencies();
+  // The standard exemption-route ministries are added once if missing.
+  await ensureExemptionOffices();
   const agencies = await prisma.governmentAgency.findMany({
     orderBy: [{ active: "desc" }, { name: "asc" }],
     include: { _count: { select: { submissions: true } }, submissions: { where: { status: { in: ["SUBMITTED", "UNDER_REVIEW", "INFO_REQUIRED"] } }, select: { id: true } } },

@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/session";
 import { audit } from "@/lib/audit";
+import { isFixedMinistry } from "@/lib/exemption-procedure";
 
 const agencySchema = z.object({
   name: z.string().trim().min(1, "Name is required"),
@@ -20,6 +21,7 @@ const agencySchema = z.object({
   notes: z.string().trim(),
   followUpDays: z.coerce.number().int().min(1, "Follow up at least every day").max(90),
   active: z.boolean(),
+  exemptionRole: z.enum(["", "FIRST", "LINE", "FINAL"]),
 });
 
 export async function saveAgencyAction(id: string | null, _prev: { error: string | null }, formData: FormData): Promise<{ error: string | null }> {
@@ -38,10 +40,18 @@ export async function saveAgencyAction(id: string | null, _prev: { error: string
     notes: get("notes"),
     followUpDays: get("followUpDays") || "7",
     active: formData.get("active") === "on",
+    exemptionRole: get("exemptionRole"),
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input" };
   const d = parsed.data;
+  // Foreign Affairs is always first and Finance always last: only one office each.
+  if (d.exemptionRole === "FIRST" || d.exemptionRole === "FINAL") {
+    const other = await prisma.governmentAgency.findFirst({ where: { exemptionRole: d.exemptionRole, ...(id ? { id: { not: id } } : {}) }, select: { name: true } });
+    if (other) return { error: `${other.name} already has that place on the exemption route -- change it first.` };
+  }
+  if (d.exemptionRole === "LINE" && isFixedMinistry(d.name)) return { error: "Foreign Affairs and the Ministry of Finance can't be line ministries." };
   const data = {
+    exemptionRole: d.exemptionRole || null,
     name: d.name,
     department: d.department || null,
     office: d.office || null,

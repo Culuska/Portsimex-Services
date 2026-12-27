@@ -157,6 +157,11 @@ export async function updateSubmissionStatusAction(jobId: string, submissionId: 
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input" };
   const chosenFollowUp = optionalDate(formData.get("nextFollowUpAt"));
   if (chosenFollowUp === "invalid") return { error: "Enter a valid follow-up date." };
+  // When and by whom the ministry's answer (letter / approval) was collected.
+  const collectedAt = optionalDate(formData.get("collectedAt"));
+  if (collectedAt === "invalid") return { error: "Enter a valid collection date." };
+  if (collectedAt && collectedAt > new Date()) return { error: "The collection date can't be in the future." };
+  const collectedById = String(formData.get("collectedById") ?? "") || null;
 
   const sub = await prisma.jobSubmission.findUniqueOrThrow({ where: { id: submissionId }, include: { agency: true, job: { include: { service: true } } } });
   if (sub.jobId !== jobId) return { error: "Submission not found." };
@@ -180,6 +185,7 @@ export async function updateSubmissionStatusAction(jobId: string, submissionId: 
         respondedAt: decided ? new Date() : sub.respondedAt,
         nextAction: parsed.data.nextAction || null,
         nextFollowUpAt: nextFollowUpFor(to, chosenFollowUp, sub.agency.followUpDays),
+        ...(collectedAt ? { collectedAt, collectedById: collectedById ?? user.id } : {}),
       },
     });
     // While the case waits on the authorities (or the client, for missing
@@ -196,7 +202,7 @@ export async function updateSubmissionStatusAction(jobId: string, submissionId: 
       entityId: jobId,
       reference: sub.job.jobNumber,
       jobId,
-      message: `${sub.job.jobNumber}: ${sub.agency.name}${sub.reference ? ` ref ${sub.reference}` : ""} -- ${SUBMISSION_STATUS_LABELS[sub.status]} -> ${SUBMISSION_STATUS_LABELS[to]}${parsed.data.response ? `: ${parsed.data.response}` : ""}.`,
+      message: `${sub.job.jobNumber}: ${sub.agency.name}${sub.reference ? ` ref ${sub.reference}` : ""} -- ${SUBMISSION_STATUS_LABELS[sub.status]} -> ${SUBMISSION_STATUS_LABELS[to]}${parsed.data.response ? `: ${parsed.data.response}` : ""}${collectedAt ? `; answer collected ${collectedAt.toISOString().slice(0, 10)}` : ""}.`,
     });
     if (to === "APPROVED" || to === "REJECTED") {
       await autoAdvance(tx, jobId, sub.job.jobNumber, STAGE_EVENTS.DECIDED, user, `${sub.agency.name} ${to === "APPROVED" ? "approved" : "rejected"} the application`);

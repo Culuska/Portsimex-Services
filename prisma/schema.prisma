@@ -412,6 +412,8 @@ model User {
   quoteVariationsCreated QuoteVariation[] @relation("QuoteVariationCreatedBy")
   quoteVariationsDecided QuoteVariation[] @relation("QuoteVariationDecidedBy")
 
+  submissionsCollected JobSubmission[] @relation("SubmissionCollectedBy")
+
   @@map("users")
 }
 
@@ -1665,6 +1667,10 @@ model GovernmentAgency {
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
+  // Its place on the duty-exemption route: Foreign Affairs (first), a line
+  // ministry chosen per job, or the Ministry of Finance (final decision).
+  exemptionRole ExemptionRole?
+
   submissions JobSubmission[]
 
   @@map("government_agencies")
@@ -1698,6 +1704,11 @@ model JobSubmission {
 
   createdBy   User?   @relation("SubmissionCreatedBy", fields: [createdById], references: [id])
   createdById String?
+
+  // When the ministry's answer (letter / approval) was collected, and by whom.
+  collectedAt   DateTime?
+  collectedBy   User?     @relation("SubmissionCollectedBy", fields: [collectedById], references: [id])
+  collectedById String?
 
   followUps JobFollowUp[]
 
@@ -2164,4 +2175,10 @@ model QuoteVariation {
 
   @@unique([quoteId, number])
   @@map("quote_variations")
+}
+
+enum ExemptionRole {
+  FIRST
+  LINE
+  FINAL
 }

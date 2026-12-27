@@ -39,6 +39,7 @@ export default async function AgencyPage({ params }: { params: Promise<{ id: str
               notes: agency.notes ?? "",
               followUpDays: agency.followUpDays,
               active: agency.active,
+              exemptionRole: agency.exemptionRole,
             }}
           />
         </Card>
