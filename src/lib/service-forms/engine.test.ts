@@ -245,3 +245,27 @@ describe("inland transport form", () => {
     expect(TRANSPORT_FORM.handoverBlockers!({ trucks: 2 }, [{ data: {}, status: null, reversalOfId: null, reversedBy: false }])).toEqual(["1 of 2 trucks recorded (plate, driver and phone)"]);
   });
 });
+
+import { CAR_RENTAL_FORM } from "./forms/car-rental";
+
+describe("car rental form", () => {
+  const lists = { VEHICLE_TYPES: ["SUV / 4x4"] };
+  const base = { vehicleType: "SUV / 4x4", vehicles: "1", driverOption: "With driver", pickupAt: "2027-01-10T09:00", returnAt: "2027-01-15T09:00", pickupLocation: "Office", returnLocation: "Office", airportPickup: "no", usageArea: "Within the city", escort: "no" };
+  it("licence only for self-drive, and must last the rental", () => {
+    const r = parseServiceForm(CAR_RENTAL_FORM, { ...base, licenceNo: "ignored" }, [], lists);
+    expect(r.errors).toEqual([]);
+    expect(r.details).not.toHaveProperty("licenceNo");
+    const s = parseServiceForm(CAR_RENTAL_FORM, { ...base, driverOption: "Self-drive", licenceNo: "DL-1", licenceExpiry: "2027-01-12" }, [], lists);
+    expect(s.errors).toContain("The driving licence expires before the rental ends.");
+    expect(parseServiceForm(CAR_RENTAL_FORM, { ...base, returnAt: "2027-01-09T09:00" }, [], lists).errors).toContain("The return must be after the pickup.");
+  });
+  it("return fields only once returned; odometer can't go down; Finance waits for every return", () => {
+    const row = { registration: "SO-77", driverName: "Ali", driverPhone: "+252 61 222 3333", odometerOut: "1000", fuelOut: "Full" };
+    const out = parseServiceForm(CAR_RENTAL_FORM, base, [{ values: { ...row, returned: "no", odometerIn: "5" } }], lists);
+    expect(out.errors).toEqual([]);
+    expect(out.lines[0].data).not.toHaveProperty("odometerIn");
+    const back = parseServiceForm(CAR_RENTAL_FORM, base, [{ values: { ...row, returned: "yes", returnedAt: "2027-01-15T08:00", odometerIn: "900", fuelIn: "1/2" } }], lists);
+    expect(back.errors).toContain("Vehicle 1: the return odometer is lower than at handover.");
+    expect(CAR_RENTAL_FORM.handoverBlockers!({ vehicles: 2 }, [{ data: {}, status: "no", reversalOfId: null, reversedBy: false }])).toEqual(["1 of 2 vehicles handed over", "1 vehicle(s) not returned yet"]);
+  });
+});

@@ -6,6 +6,7 @@ import { MEV_FORM } from "./forms/mev";
 import { IMMIGRATION_FORM } from "./forms/immigration";
 import { EXPEDITION_FORM } from "./forms/expedition";
 import { TRANSPORT_FORM } from "./forms/transport";
+import { CAR_RENTAL_FORM } from "./forms/car-rental";
 
 export const SERVICE_FORMS: Partial<Record<FormKey, ServiceForm>> = {
   IMPORT: IMPORT_FORM,
@@ -14,6 +15,7 @@ export const SERVICE_FORMS: Partial<Record<FormKey, ServiceForm>> = {
   IMMIGRATION: IMMIGRATION_FORM,
   EXPEDITION: EXPEDITION_FORM,
   TRANSPORT: TRANSPORT_FORM,
+  CAR_RENTAL: CAR_RENTAL_FORM,
 };
 
 export function serviceForm(formKey: string | null | undefined): ServiceForm | null {
