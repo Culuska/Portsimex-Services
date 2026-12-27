@@ -224,3 +224,24 @@ describe("immigration form", () => {
     expect(IMMIGRATION_FORM.handoverBlockers!({ applicantCount: 1 }, [{ data: { outcome: "Approved" }, status: "Approved", reversalOfId: null, reversedBy: false }])).toEqual([]);
   });
 });
+
+import { TRANSPORT_FORM } from "./forms/transport";
+
+describe("inland transport form", () => {
+  const base = { pickupAddress: "Port gate", deliveryAddress: "Afgoye site", pickupAt: "2027-01-12T08:00", tripType: "One way", cargoType: "Container", containerSize: "40ft", containerCount: "1", weightKg: "20000", trucks: "1", crane: "no", forklift: "no", labour: "no", escort: "no" };
+  const lists = { VEHICLE_TYPES: ["Heavy truck"] };
+  it("container size only for containers; dimensions only for other cargo", () => {
+    const r = parseServiceForm(TRANSPORT_FORM, { ...base, dimensions: "ignored" }, [], lists);
+    expect(r.errors).toEqual([]);
+    expect(r.details).not.toHaveProperty("dimensions");
+    const g = parseServiceForm(TRANSPORT_FORM, { ...base, cargoType: "Heavy equipment", dimensions: "6 x 2.5 x 3" }, [], lists);
+    expect(g.details).not.toHaveProperty("containerSize");
+    expect(g.details.dimensions).toBe("6 x 2.5 x 3");
+  });
+  it("no more trucks than ordered, no repeated plates; Finance waits for every truck", () => {
+    const t = (plate: string) => ({ values: { plate, driverName: "Ali", driverPhone: "+252 61 111 1111" } });
+    expect(parseServiceForm(TRANSPORT_FORM, base, [t("A1"), t("B2")], lists).errors[0]).toMatch(/2 trucks entered but 1 ordered/);
+    expect(parseServiceForm(TRANSPORT_FORM, { ...base, trucks: "2" }, [t("A1"), t("A1")], lists).errors).toContain("The same truck plate is entered twice.");
+    expect(TRANSPORT_FORM.handoverBlockers!({ trucks: 2 }, [{ data: {}, status: null, reversalOfId: null, reversedBy: false }])).toEqual(["1 of 2 trucks recorded (plate, driver and phone)"]);
+  });
+});
