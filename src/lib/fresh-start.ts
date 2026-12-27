@@ -28,6 +28,8 @@ export const CLEAR_TABLES: PlanRow[] = [
   // Money (ledger first: it points at everything below)
   { table: "ledger_lines", what: "General ledger lines", related: "ledger_transactions, accounts" },
   { table: "ledger_transactions", what: "Journal entries (automatic and manual)", related: "invoices, payments, expenses, advances, transfers" },
+  { table: "expense_request_lines", what: "Expense request lines and receipts", related: "expense_requests, expenses", files: "receiptUrl (private storage)" },
+  { table: "expense_requests", what: "Expense requests / staff advances", related: "jobs, users, money_accounts" },
   { table: "invoice_items", what: "Invoice lines", related: "invoices, jobs, expenses" },
   { table: "payments", what: "Customer payments / receipts", related: "invoices, money_accounts" },
   { table: "advance_refunds", what: "Refunds of customer advances", related: "client_advances" },
@@ -130,7 +132,8 @@ export async function freshStartReport(db: Db): Promise<FreshStartReport> {
           + (SELECT count(*) FROM expenses WHERE "receiptUrl" IS NOT NULL)
           + (SELECT count(*) FROM supplier_bills WHERE "attachmentUrl" IS NOT NULL)
           + (SELECT count(*) FROM clearance_document_versions WHERE "fileUrl" IS NOT NULL)
-          + (SELECT count(*) FROM job_lines WHERE "fileUrl" IS NOT NULL) AS n`,
+          + (SELECT count(*) FROM job_lines WHERE "fileUrl" IS NOT NULL)
+          + (SELECT count(*) FROM expense_request_lines WHERE "receiptUrl" IS NOT NULL) AS n`,
   );
   const counters = (await db.$queryRawUnsafe<{ key: string; value: number }[]>(`SELECT key, value FROM document_counters ORDER BY key`)).map((c) => ({ key: c.key, value: Number(c.value) }));
   for (const seq of NUMBER_SEQUENCES) {
@@ -165,7 +168,8 @@ export async function filesToDelete(db: Db): Promise<string[]> {
      UNION SELECT "receiptUrl" FROM expenses WHERE "receiptUrl" IS NOT NULL
      UNION SELECT "attachmentUrl" FROM supplier_bills WHERE "attachmentUrl" IS NOT NULL
      UNION SELECT "fileUrl" FROM clearance_document_versions WHERE "fileUrl" IS NOT NULL
-     UNION SELECT "fileUrl" FROM job_lines WHERE "fileUrl" IS NOT NULL`,
+     UNION SELECT "fileUrl" FROM job_lines WHERE "fileUrl" IS NOT NULL
+     UNION SELECT "receiptUrl" FROM expense_request_lines WHERE "receiptUrl" IS NOT NULL`,
   );
   return rows.map((r) => r.url);
 }

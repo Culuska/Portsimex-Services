@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/session";
+import { makerCheckerError } from "@/lib/maker-checker";
 import { SERVICE_TYPES, RATE_BASED_SERVICE_TYPES } from "@/lib/services";
 
 const purchaseRequestSchema = z.object({
@@ -84,6 +85,9 @@ export async function approvePurchaseRequestAction(id: string) {
 
   const pr = await prisma.purchaseRequest.findUniqueOrThrow({ where: { id } });
   if (pr.status !== "PENDING") return;
+  // Maker-checker: nobody approves their own purchase request.
+  const self = makerCheckerError(admin.id, pr.requestedById, "approve");
+  if (self) throw new Error(self);
 
   const expense = await prisma.expense.create({
     data: {
@@ -94,6 +98,8 @@ export async function approvePurchaseRequestAction(id: string) {
       shipmentId: pr.shipmentId,
       status: "PENDING",
       incurredAt: new Date(),
+      // The requester is the maker: they can't approve the expense either.
+      createdById: pr.requestedById,
     },
   });
 

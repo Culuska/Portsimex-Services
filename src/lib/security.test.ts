@@ -126,10 +126,12 @@ describe("permissions", () => {
     expect(DEFAULT_PROFILES.map((p) => p.name)).toContain("Customs / Tax Officer");
   });
 
-  it("officers only see jobs in their service lines", () => {
+  it("officers only see their own jobs, in their service lines", () => {
     const imm = profile("immigration-officer");
-    expect(canAccessJob(imm, "u1", job("IMMIGRATION"))).toBe(true);
-    expect(canAccessJob(imm, "u1", job("VEHICLE"))).toBe(false);
+    expect(canAccessJob(imm, "u1", job("IMMIGRATION", "u1"))).toBe(true);
+    expect(canAccessJob(imm, "u1", job("IMMIGRATION", "u2", ["u1"]))).toBe(true);
+    expect(canAccessJob(imm, "u1", job("IMMIGRATION", "u2"))).toBe(false);
+    expect(canAccessJob(imm, "u1", job("VEHICLE", "u1"))).toBe(false);
     expect(hasPermission(imm, "invoices.view")).toBe(false);
   });
 

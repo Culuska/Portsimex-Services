@@ -14,7 +14,9 @@ type LedgerSourceType =
   | "ADVANCE_RECEIPT"
   | "ADVANCE_REFUND"
   | "SUPPLIER_PAYMENT"
-  | "TRANSFER";
+  | "TRANSFER"
+  | "STAFF_ADVANCE"
+  | "STAFF_ADVANCE_SETTLEMENT";
 type LedgerDirection = "DEBIT" | "CREDIT";
 type PostingLine = { accountId: string; direction: LedgerDirection; amount: number };
 
@@ -30,6 +32,9 @@ const SYSTEM_ACCOUNTS = {
   // Money clients paid before being invoiced: owed back as services or a
   // refund, so a liability until applied to an invoice -- never revenue.
   CLIENT_ADVANCES: { code: "2100", name: "Client Advances & Credits", type: "LIABILITY" as const },
+  // Money handed to an officer against an expense request: still company
+  // money (an asset) until verified receipts turn it into costs.
+  STAFF_ADVANCES: { code: "1150", name: "Staff Advances", type: "ASSET" as const },
   TAX_PAYABLE: { code: "2200", name: "Tax Payable", type: "LIABILITY" as const },
   OWNER_EQUITY: { code: "3000", name: "Owner's Equity", type: "EQUITY" as const },
   FREIGHT_REVENUE: { code: "4000", name: "Service Revenue", type: "REVENUE" as const },
@@ -75,6 +80,7 @@ async function postTransaction(
     refundId?: string;
     supplierPaymentId?: string;
     transferId?: string;
+    expenseRequestId?: string;
     /** Business date of the event (payment date, bill date...); defaults to now. */
     date?: Date;
     lines: PostingLine[];
@@ -101,6 +107,7 @@ async function postTransaction(
       refundId: params.refundId,
       supplierPaymentId: params.supplierPaymentId,
       transferId: params.transferId,
+      expenseRequestId: params.expenseRequestId,
       ...(params.date ? { transactionDate: params.date } : {}),
       lines: {
         create: params.lines.filter((l) => Math.round(l.amount * 100) !== 0).map((l) => ({
@@ -442,4 +449,77 @@ export async function reverseExpenseAccrual(tx: TxClient, expenseId: string, cre
     });
   }
   await tx.expense.update({ where: { id: expenseId }, data: { accrualReversedAt: new Date() } });
+}
+
+// ---------------------------------------------------------------------------
+// Expense requests paid as staff advances
+// ---------------------------------------------------------------------------
+
+// Paying out an approved request: the money moves from cash/bank to the
+// officer, but stays company money until receipts are verified.
+//   Dr Staff Advances / Cr Cash or Bank. Posted once per request.
+export async function postStaffAdvance(tx: TxClient, requestId: string, createdById: string) {
+  const r = await tx.expenseRequest.findUniqueOrThrow({ where: { id: requestId } });
+  if (await tx.ledgerTransaction.count({ where: { expenseRequestId: requestId, sourceType: "STAFF_ADVANCE" } })) return;
+  const [advances, cash] = await Promise.all([ensureSystemAccount(tx, "STAFF_ADVANCES"), moneyLedgerAccountId(tx, r.paidFromId)]);
+  await postTransaction(tx, {
+    memo: `Staff advance ${r.requestNumber}: ${r.purpose}`,
+    sourceType: "STAFF_ADVANCE",
+    createdById,
+    expenseRequestId: requestId,
+    date: r.paidAt ?? undefined,
+    lines: [
+      { accountId: advances.id, direction: "DEBIT", amount: Number(r.amount) },
+      { accountId: cash, direction: "CREDIT", amount: Number(r.amount) },
+    ],
+  });
+}
+
+// A verified receipt from an advance becomes a cost: the expense's normal
+// accrual (Dr cost or recoverable disbursement / Cr Accounts Payable), then
+// it is settled from the advance instead of cash (Dr AP / Cr Staff Advances).
+export async function settleExpenseFromAdvance(tx: TxClient, expenseId: string, requestId: string, createdById: string) {
+  const expense = await tx.expense.findUniqueOrThrow({ where: { id: expenseId } });
+  if (expense.payoutPostedAt) return;
+  await accrueExpense(tx, expenseId, createdById);
+  const [ap, advances] = await Promise.all([ensureSystemAccount(tx, "ACCOUNTS_PAYABLE"), ensureSystemAccount(tx, "STAFF_ADVANCES")]);
+  await postTransaction(tx, {
+    memo: `Expense paid from staff advance: ${expense.description}`,
+    sourceType: "EXPENSE_PAYOUT",
+    createdById,
+    expenseId,
+    expenseRequestId: requestId,
+    date: expense.paidAt ?? undefined,
+    lines: [
+      { accountId: ap.id, direction: "DEBIT", amount: Number(expense.amount) },
+      { accountId: advances.id, direction: "CREDIT", amount: Number(expense.amount) },
+    ],
+  });
+  await tx.expense.update({ where: { id: expenseId }, data: { payoutPostedAt: new Date() } });
+}
+
+// Closing an advance: unspent money returned by the officer (amount > 0:
+// Dr Cash / Cr Staff Advances) or overspend reimbursed to them (amount < 0:
+// Dr Staff Advances / Cr Cash). Posted once per request.
+export async function postAdvanceSettlement(tx: TxClient, requestId: string, amount: number, moneyAccountId: string | null, createdById: string) {
+  if (Math.round(amount * 100) === 0) return;
+  if (await tx.ledgerTransaction.count({ where: { expenseRequestId: requestId, sourceType: "STAFF_ADVANCE_SETTLEMENT" } })) return;
+  const r = await tx.expenseRequest.findUniqueOrThrow({ where: { id: requestId } });
+  const [advances, cash] = await Promise.all([ensureSystemAccount(tx, "STAFF_ADVANCES"), moneyLedgerAccountId(tx, moneyAccountId)]);
+  const returned = amount > 0;
+  await postTransaction(tx, {
+    memo: returned ? `Unspent advance returned: ${r.requestNumber}` : `Overspend reimbursed to officer: ${r.requestNumber}`,
+    sourceType: "STAFF_ADVANCE_SETTLEMENT",
+    createdById,
+    expenseRequestId: requestId,
+    lines: returned
+      ? [
+          { accountId: cash, direction: "DEBIT", amount },
+          { accountId: advances.id, direction: "CREDIT", amount },
+        ]
+      : [
+          { accountId: advances.id, direction: "DEBIT", amount: -amount },
+          { accountId: cash, direction: "CREDIT", amount: -amount },
+        ],
+  });
 }

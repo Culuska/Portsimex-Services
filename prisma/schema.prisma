@@ -88,6 +88,10 @@ enum LedgerSourceType {
   ADVANCE_REFUND
   SUPPLIER_PAYMENT
   TRANSFER
+  // Money given to an officer against an expense request (Dr Staff Advances).
+  STAFF_ADVANCE
+  // Unspent advance returned by the officer, or overspend reimbursed to them.
+  STAFF_ADVANCE_SETTLEMENT
 }
 
 enum MoneyAccountKind {
@@ -389,6 +393,14 @@ model User {
   returnedHandovers       FinanceHandover[] @relation("HandoverReturnedTo")
   createdJobLines         JobLine[]         @relation("JobLineCreatedBy")
 
+  recordedExpenses        Expense[]        @relation("ExpenseCreatedBy")
+  expenseRequests         ExpenseRequest[] @relation("ExpenseRequestRequestedBy")
+  approvedExpenseRequests ExpenseRequest[] @relation("ExpenseRequestApprovedBy")
+  paidExpenseRequests     ExpenseRequest[] @relation("ExpenseRequestPaidBy")
+  receivedExpenseRequests ExpenseRequest[] @relation("ExpenseRequestReceivedBy")
+  verifiedExpenseRequests ExpenseRequest[] @relation("ExpenseRequestVerifiedBy")
+  closedExpenseRequests   ExpenseRequest[] @relation("ExpenseRequestClosedBy")
+
   @@map("users")
 }
 
@@ -527,6 +539,8 @@ model Vendor {
   supplierBills    SupplierBill[]
   chargeTypes      ChargeType[]
   handlingRecords  HandlingRecord[]
+
+  expenseRequestLines ExpenseRequestLine[]
 
   @@map("vendors")
 }
@@ -692,6 +706,8 @@ model ExpenseCategory {
   expenses         Expense[]
   purchaseRequests PurchaseRequest[]
 
+  expenseRequestLines ExpenseRequestLine[]
+
   @@map("expense_categories")
 }
 
@@ -757,6 +773,14 @@ model Expense {
   chargeType   ChargeType? @relation(fields: [chargeTypeId], references: [id])
   chargeTypeId String?
 
+  // Who recorded it: they can't approve it themselves (maker-checker).
+  // Empty on expenses recorded before this was kept.
+  createdBy   User?   @relation("ExpenseCreatedBy", fields: [createdById], references: [id])
+  createdById String?
+
+  // Set when the expense came from a settled expense request (paid from a staff advance).
+  expenseRequestLine ExpenseRequestLine?
+
   @@index([jobId])
   @@index([supplierBillId])
   @@index([chargeTypeId])
@@ -790,6 +814,8 @@ model ChargeType {
   updatedAt     DateTime    @updatedAt
 
   expenses Expense[]
+
+  expenseRequestLines ExpenseRequestLine[]
 
   @@map("charge_types")
 }
@@ -890,6 +916,9 @@ model LedgerTransaction {
 
   transfer   MoneyTransfer? @relation(fields: [transferId], references: [id])
   transferId String?        @unique
+
+  expenseRequest   ExpenseRequest? @relation(fields: [expenseRequestId], references: [id])
+  expenseRequestId String?
 
   lines LedgerLine[]
 
@@ -1314,10 +1343,10 @@ model ServiceRequest {
 
 // One requested service within a Service Request; each becomes a Job.
 model ServiceRequestLine {
-  id    String  @id @default(cuid())
-  notes String?
+  id       String  @id @default(cuid())
+  notes    String?
   // The service's order form answers and rows, kept until the job opens.
-  formData Json @default("{}")
+  formData Json    @default("{}")
 
   serviceRequest   ServiceRequest @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
   serviceRequestId String
@@ -1384,6 +1413,7 @@ model Job {
   financeHandovers FinanceHandover[]
   handling         HandlingRecord[]
   lines            JobLine[]
+  expenseRequests  ExpenseRequest[]
 
   @@index([clientId, status])
   @@index([serviceId, status])
@@ -1667,6 +1697,8 @@ model MoneyAccount {
   transfersOut     MoneyTransfer[]   @relation("TransferFrom")
   transfersIn      MoneyTransfer[]   @relation("TransferTo")
 
+  expenseRequestsPaid ExpenseRequest[]
+
   @@map("money_accounts")
 }
 
@@ -1870,4 +1902,123 @@ model RateLimitEvent {
 
   @@index([bucket, key, createdAt])
   @@map("rate_limit_events")
+}
+
+// ---------------------------------------------------------------------------
+// Expense requests: an officer asks for money for a job; the Operations
+// Manager approves, Finance pays it out as a staff advance, the officer
+// confirms receipt and then records what was actually spent with receipts.
+// When a manager verifies the receipts, each line becomes an expense (cost)
+// against the advance, and Finance clears any money returned or owed.
+// Nobody approves, pays or verifies their own request.
+// ---------------------------------------------------------------------------
+
+enum ExpenseRequestStatus {
+  SUBMITTED
+  // Sent back to the officer to correct (with a note); they resubmit.
+  RETURNED
+  APPROVED
+  REJECTED
+  CANCELLED
+  // Finance paid the money out (staff advance).
+  PAID
+  // The officer confirmed they received the money.
+  RECEIVED
+  // The officer recorded what was spent, with receipts, for verification.
+  SPENT_SUBMITTED
+  // Receipts verified; costs recorded. Waiting for Finance to clear the
+  // difference (money returned or owed to the officer).
+  VERIFIED
+  CLOSED
+}
+
+model ExpenseRequest {
+  id            String               @id @default(cuid())
+  // ER-YYYY-NNNNN
+  requestNumber String               @unique
+  status        ExpenseRequestStatus @default(SUBMITTED)
+  purpose       String
+  // Total requested (sum of the lines), kept for lists and limits.
+  amount        Decimal              @db.Decimal(12, 2)
+  // Note from the last return / rejection, or from the officer.
+  note          String?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  job   Job    @relation(fields: [jobId], references: [id])
+  jobId String
+
+  requestedBy   User     @relation("ExpenseRequestRequestedBy", fields: [requestedById], references: [id])
+  requestedById String
+  submittedAt   DateTime @default(now())
+
+  approvedBy   User?     @relation("ExpenseRequestApprovedBy", fields: [approvedById], references: [id])
+  approvedById String?
+  approvedAt   DateTime?
+
+  paidBy           User?          @relation("ExpenseRequestPaidBy", fields: [paidById], references: [id])
+  paidById         String?
+  paidAt           DateTime?
+  paymentMethod    PaymentMethod?
+  paidFrom         MoneyAccount?  @relation(fields: [paidFromId], references: [id])
+  paidFromId       String?
+  paymentReference String?
+
+  receivedBy   User?     @relation("ExpenseRequestReceivedBy", fields: [receivedById], references: [id])
+  receivedById String?
+  receivedAt   DateTime?
+
+  spentSubmittedAt DateTime?
+
+  verifiedBy   User?     @relation("ExpenseRequestVerifiedBy", fields: [verifiedById], references: [id])
+  verifiedById String?
+  verifiedAt   DateTime?
+
+  // Paid out minus actually spent: positive = returned by the officer,
+  // negative = reimbursed to the officer. Recorded when Finance closes it.
+  settlementAmount Decimal?  @db.Decimal(12, 2)
+  closedBy         User?     @relation("ExpenseRequestClosedBy", fields: [closedById], references: [id])
+  closedById       String?
+  closedAt         DateTime?
+
+  lines              ExpenseRequestLine[]
+  ledgerTransactions LedgerTransaction[]
+
+  @@index([jobId])
+  @@index([status])
+  @@index([requestedById])
+  @@map("expense_requests")
+}
+
+model ExpenseRequestLine {
+  id           String             @id @default(cuid())
+  position     Int                @default(0)
+  description  String
+  amount       Decimal            @db.Decimal(12, 2)
+  billingType  ExpenseBillingType @default(BILLABLE)
+  markupAmount Decimal            @default(0) @db.Decimal(12, 2)
+
+  // What was actually spent, with the receipt (recorded after the money is received).
+  actualAmount Decimal? @db.Decimal(12, 2)
+  receiptUrl   String?
+  receiptName  String?
+
+  request   ExpenseRequest @relation(fields: [requestId], references: [id])
+  requestId String
+
+  category   ExpenseCategory @relation(fields: [categoryId], references: [id])
+  categoryId String
+
+  chargeType   ChargeType? @relation(fields: [chargeTypeId], references: [id])
+  chargeTypeId String?
+
+  vendor   Vendor? @relation(fields: [vendorId], references: [id])
+  vendorId String?
+
+  // The cost recorded from this line when the receipts were verified.
+  expense   Expense? @relation(fields: [expenseId], references: [id])
+  expenseId String?  @unique
+
+  @@index([requestId])
+  @@map("expense_request_lines")
 }

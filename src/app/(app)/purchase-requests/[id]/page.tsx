@@ -141,14 +141,18 @@ export default async function PurchaseRequestDetailPage({
                 Decision
               </h2>
               <div className="flex gap-3">
-                <form action={boundApprove}>
-                  <button
-                    type="submit"
-                    className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-                  >
-                    Approve
-                  </button>
-                </form>
+                {pr.requestedById === session.id ? (
+                  <p className="self-center text-sm text-zinc-500">You raised this request -- another approver has to approve it.</p>
+                ) : (
+                  <form action={boundApprove}>
+                    <button
+                      type="submit"
+                      className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+                    >
+                      Approve
+                    </button>
+                  </form>
+                )}
                 <form action={boundReject}>
                   <button
                     type="submit"

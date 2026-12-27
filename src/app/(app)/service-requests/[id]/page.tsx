@@ -1,5 +1,5 @@
 import { hasPermission } from "@/lib/permission-catalog";
-import { requirePermission } from "@/lib/session";
+import { requestScopeWhere, requirePermission } from "@/lib/session";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
@@ -46,6 +46,7 @@ export default async function ServiceRequestPage({ params }: { params: Promise<{
     prisma.auditLog.findMany({ where: { entityType: "ServiceRequest", entityId: id }, orderBy: { createdAt: "desc" }, take: 30 }),
   ]);
   if (!sr) notFound();
+  if (!(await prisma.serviceRequest.count({ where: { AND: [{ id }, requestScopeWhere(me)] } }))) notFound();
   const credit = creditState(sr.client.creditLimit === null ? null : Number(sr.client.creditLimit), await clientOutstanding(prisma, sr.clientId));
   const isManager = hasPermission(me.grant, "requests.approve");
   const moves = allowedRequestMoves(sr.status).filter((m) => isManager || !MANAGER_ONLY.includes(m));

@@ -325,6 +325,7 @@ export async function createBillAction(_prev: State, formData: FormData): Promis
       const expense = await tx.expense.create({
         data: {
           expenseNumber: await nextFinanceNumber(tx, "EXP"),
+          createdById: user.id,
           description: l.description,
           amount: l.amount,
           categoryId: category.id,

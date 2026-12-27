@@ -1,4 +1,4 @@
-import { requirePermission } from "@/lib/session";
+import { requestScopeWhere, requirePermission } from "@/lib/session";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { formatDate } from "@/lib/format";
@@ -17,7 +17,7 @@ export default async function ServiceRequestsPage({ searchParams }: { searchPara
   const filter = FILTERS.find((x) => x.key === f) ?? FILTERS[0];
 
   const requests = await prisma.serviceRequest.findMany({
-    where: filter.where as object,
+    where: { AND: [filter.where as object, requestScopeWhere(me)] },
     orderBy: { createdAt: "desc" },
     take: 200,
     include: { client: true, lines: { include: { service: true } }, assignedTo: true, _count: { select: { jobs: true } } },

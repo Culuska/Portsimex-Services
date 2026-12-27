@@ -5,6 +5,7 @@ import { hasPermission } from "@/lib/permission-catalog";
 import { isFullAccessRole } from "@/lib/roles";
 import { OPERATION_QUEUES, operationQueues, type OperationQueue } from "@/lib/freight-procedures";
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@/generated/prisma/client";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { invoiceBalance } from "@/lib/invoices";
 import { detailsOf, financialsOf, jobFinanceSelect, jobJourneySelect, journeyFactsOf } from "@/lib/jobs";
@@ -52,7 +53,8 @@ export default async function DashboardPage() {
       take: 10,
     }),
     prisma.serviceRequest.findMany({ where: { status: { in: ["SUBMITTED", "REVIEWED", "QUOTED"] } }, include: { client: true, _count: { select: { lines: true } } }, orderBy: { createdAt: "asc" } }),
-    prisma.expense.findMany({ where: { status: "PENDING_APPROVAL" }, orderBy: { createdAt: "asc" }, take: 10 }),
+    // Not the ones this person recorded: they can't approve those (maker-checker).
+    prisma.expense.findMany({ where: { status: "PENDING_APPROVAL", OR: [{ createdById: null }, { createdById: { not: me.id } }] }, orderBy: { createdAt: "asc" }, take: 10 }),
     prisma.invoice.findMany({ where: { status: { notIn: ["DRAFT", "CANCELLED"] } }, include: { items: true, payments: true, client: { select: { name: true } } }, orderBy: { dueDate: "asc" } }),
     prisma.$queryRaw<{ code: string; balance: string; kind: string | null }[]>`
       SELECT ab.code, ab.balance::text AS balance, ma.kind::text AS kind
@@ -314,6 +316,26 @@ export default async function DashboardPage() {
       todos.push({ key: `exp-${e.id}`, href: `/expenses/${e.id}`, what: `Approve a cost: ${e.description}`, where: formatCurrency(e.amount.toString()), why: "Waiting for approval", tone: "amber", rank: 1 });
     }
   }
+  // Expense requests: each step goes to whoever takes it (never the requester for checks).
+  const requestTodo: { where: Prisma.ExpenseRequestWhereInput; show: boolean; what: string; tone?: "amber"; rank: number }[] = [
+    { where: { status: "SUBMITTED", requestedById: { not: me.id } }, show: canApprove, what: "Approve a money request", tone: "amber", rank: 1 },
+    { where: { status: "APPROVED", requestedById: { not: me.id } }, show: can("expenses.pay"), what: "Pay a money request", tone: "amber", rank: 1 },
+    { where: { status: "SPENT_SUBMITTED", requestedById: { not: me.id } }, show: canApprove, what: "Verify the receipts", rank: 2 },
+    { where: { status: "VERIFIED" }, show: can("expenses.pay"), what: "Settle a staff advance", rank: 2 },
+    { where: { status: "RETURNED", requestedById: me.id }, show: true, what: "Correct your money request", tone: "amber", rank: 0 },
+    { where: { status: "PAID", requestedById: me.id }, show: true, what: "Confirm you received the money", tone: "amber", rank: 1 },
+    { where: { status: "RECEIVED", requestedById: me.id }, show: true, what: "Record what you spent and attach receipts", rank: 2 },
+  ];
+  const requestRows = await Promise.all(
+    requestTodo.map((t) =>
+      t.show ? prisma.expenseRequest.findMany({ where: t.where, orderBy: { updatedAt: "asc" }, take: 10, select: { id: true, requestNumber: true, amount: true, job: { select: { jobNumber: true } } } }) : Promise.resolve([]),
+    ),
+  );
+  requestTodo.forEach((t, i) => {
+    for (const r of requestRows[i]) {
+      todos.push({ key: `er-${r.id}-${i}`, href: `/expense-requests/${r.id}`, what: t.what, where: `${r.requestNumber} · ${r.job.jobNumber} · ${formatCurrency(r.amount.toString())}`, tone: t.tone, rank: t.rank });
+    }
+  });
   todos.sort((a, b) => a.rank - b.rank);
 
   return (

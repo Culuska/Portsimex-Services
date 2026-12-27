@@ -172,7 +172,7 @@ export const DEFAULT_PROFILES: ProfileTemplate[] = [
     description: "Logistics and transport operations",
     permissions: [...OFFICER, "shipments.manage", "vendors.manage", "purchases.manage"],
     jobCategories: ["LOGISTICS", "TRANSPORT"],
-    assignedJobsOnly: false,
+    assignedJobsOnly: true,
     approvalLimit: null,
   },
   {
@@ -181,7 +181,7 @@ export const DEFAULT_PROFILES: ProfileTemplate[] = [
     description: "Customs clearance and tax exemption cases",
     permissions: [...OFFICER, "cases.manage", "agencies.manage"],
     jobCategories: ["GOVERNMENT_TAX", "LOGISTICS"],
-    assignedJobsOnly: false,
+    assignedJobsOnly: true,
     approvalLimit: null,
   },
   {
@@ -190,7 +190,7 @@ export const DEFAULT_PROFILES: ProfileTemplate[] = [
     description: "Immigration cases",
     permissions: [...OFFICER, "cases.manage", "agencies.manage"],
     jobCategories: ["IMMIGRATION"],
-    assignedJobsOnly: false,
+    assignedJobsOnly: true,
     approvalLimit: null,
   },
   {
@@ -199,7 +199,7 @@ export const DEFAULT_PROFILES: ProfileTemplate[] = [
     description: "Vehicles and rentals",
     permissions: [...OFFICER, "vendors.manage"],
     jobCategories: ["VEHICLE"],
-    assignedJobsOnly: false,
+    assignedJobsOnly: true,
     approvalLimit: null,
   },
   {
@@ -208,7 +208,7 @@ export const DEFAULT_PROFILES: ProfileTemplate[] = [
     description: "SIM and telecom services",
     permissions: [...OFFICER, "vendors.manage"],
     jobCategories: ["COMMUNICATION"],
-    assignedJobsOnly: false,
+    assignedJobsOnly: true,
     approvalLimit: null,
   },
   {

@@ -26,6 +26,7 @@ import SubmissionsCard from "./SubmissionsCard";
 import { HandoverCard } from "./HandoverCard";
 import { HandlingCard } from "./HandlingCard";
 import { OrderCard } from "./OrderCard";
+import { MoneyRequestsCard } from "./MoneyRequestsCard";
 import { serviceForm } from "@/lib/service-forms";
 import { optionLists } from "@/lib/service-forms/server";
 import { chargeCatalog } from "@/lib/charges";
@@ -583,6 +584,8 @@ export default async function JobPage({ params, searchParams }: { params: Promis
               </div>
             )}
           </Fold>
+
+          <MoneyRequestsCard jobId={job.id} canRequest={hasPermission(me.grant, "expenses.create") && job.status !== "CLOSED" && job.status !== "CANCELLED" && !costsLocked} />
 
           {/* Costs & billing */}
           <Fold

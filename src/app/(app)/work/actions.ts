@@ -90,7 +90,9 @@ export async function createWorkAction(_prev: State, formData: FormData): Promis
         description,
         priority: d.urgent ? "URGENT" : "NORMAL",
         requiredBy,
-        assignedToId: d.responsibleId || null,
+        // An officer who only sees their own jobs is responsible for work they
+        // order themselves, unless they picked someone else.
+        assignedToId: d.responsibleId || (user.grant.assignedJobsOnly ? user.id : null),
         status: approveNow ? "APPROVED" : "SUBMITTED",
         createdById: user.id,
         lines: { create: [{ serviceId: service.id }, ...(exemption ? [{ serviceId: exemption.id }] : [])] },

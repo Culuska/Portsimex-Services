@@ -43,6 +43,17 @@ async function resolve(user: User, kind: string, id: string): Promise<{ url: str
       const allowed = hasPermission(user.grant, "expenses.view") || (hasPermission(user.grant, "jobs.view") && (await jobVisible(user, e.jobId)));
       return allowed ? { url: e.receiptUrl, name: e.receiptName ?? "receipt" } : null;
     }
+    // Receipts on an expense request: the officer, approvers, Finance, or anyone who can see the job.
+    case "expense-request-line": {
+      const l = await prisma.expenseRequestLine.findUnique({ where: { id }, select: { receiptUrl: true, receiptName: true, request: { select: { jobId: true, requestedById: true } } } });
+      if (!l?.receiptUrl) return null;
+      const allowed =
+        l.request.requestedById === user.id ||
+        hasPermission(user.grant, "expenses.approve") ||
+        hasPermission(user.grant, "expenses.pay") ||
+        (hasPermission(user.grant, "jobs.view") && (await jobVisible(user, l.request.jobId)));
+      return allowed ? { url: l.receiptUrl, name: l.receiptName ?? "receipt", jobId: l.request.jobId } : null;
+    }
     case "supplier-bill": {
       const b = await prisma.supplierBill.findUnique({ where: { id }, select: { attachmentUrl: true, attachmentName: true } });
       if (!b?.attachmentUrl || !(hasPermission(user.grant, "bills.manage") || hasPermission(user.grant, "finance.view"))) return null;

@@ -1,5 +1,5 @@
 import { canApproveAmount } from "@/lib/permission-catalog";
-import { requirePermission } from "@/lib/session";
+import { expenseScopeWhere, requirePermission } from "@/lib/session";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
@@ -41,12 +41,16 @@ export default async function ExpenseDetailPage({
   ]);
 
   if (!expense) notFound();
+  // Officers limited to their own jobs only open those jobs' expenses (or their own).
+  if (!(await prisma.expense.count({ where: { AND: [{ id }, expenseScopeWhere(session)] } }))) notFound();
   const jobs = await attributableJobs(prisma, undefined, expense.jobId);
   const billed = isExpenseBilled((expense.invoiceItem?.invoice.status as InvoiceStatus | undefined) ?? null);
 
   const settings = await getSettings();
   // Shown the approve / reject buttons only within this user's approval limit.
-  const isAdmin = canApproveAmount(session.grant, Number(expense.amount));
+  // Within the approval limit, and not the person who recorded it (maker-checker).
+  const selfRecorded = !!expense.createdById && expense.createdById === session.id;
+  const isAdmin = canApproveAmount(session.grant, Number(expense.amount)) && !selfRecorded;
   const boundUpdate = updateExpenseAction.bind(null, expense.id);
   const boundApprove = approveExpenseAction.bind(null, expense.id);
   const boundReject = rejectExpenseAction.bind(null, expense.id);
@@ -140,7 +144,9 @@ export default async function ExpenseDetailPage({
                     <RejectExpenseForm action={boundReject} />
                   </div>
                 ) : (
-                  <p className="text-sm text-zinc-500">Waiting for a manager whose approval limit covers this amount.</p>
+                  <p className="text-sm text-zinc-500">
+                    {selfRecorded ? "You recorded this expense, so another manager has to approve it." : "Waiting for a manager whose approval limit covers this amount."}
+                  </p>
                 )}
               </>
             )}

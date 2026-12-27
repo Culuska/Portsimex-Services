@@ -12,6 +12,7 @@ import { accrueExpense, payoutExpense, reverseExpenseAccrual } from "@/lib/ledge
 import { nextFinanceNumber } from "@/lib/numbering";
 import { uploadJobFile } from "@/lib/blob";
 import { assertCanTransitionExpenseStatus, decideExpenseStatus } from "@/lib/expense-approval";
+import { makerCheckerError } from "@/lib/maker-checker";
 import { audit } from "@/lib/audit";
 import { isExpenseBilled, type InvoiceStatus } from "@/lib/job-finance";
 import { syncBillStatus } from "@/lib/finance";
@@ -172,6 +173,7 @@ export async function createExpenseAction(
         billingType: parsed.data.billingType,
         markupAmount: attribution.markupAmount,
         expenseNumber: await nextFinanceNumber(tx, "EXP"),
+        createdById: user.id,
         paidFromId: status === "PAID" ? source.paidFromId : null,
         paymentMethod: status === "PAID" ? source.paymentMethod : null,
         receiptUrl: receipt?.url ?? null,
@@ -299,6 +301,9 @@ export async function approveExpenseAction(id: string) {
   const admin = await requirePermission("expenses.approve");
   const expense = await prisma.expense.findUniqueOrThrow({ where: { id } });
   assertCanTransitionExpenseStatus(expense.status, "APPROVED");
+  // Maker-checker: whoever recorded the expense can't approve it.
+  const self = makerCheckerError(admin.id, expense.createdById, "approve");
+  if (self) throw new Error(self);
   // Each role approves up to its own limit; bigger amounts go higher up.
   if (!canApproveAmount(admin.grant, Number(expense.amount))) redirect(`/no-access?need=approval-limit&limit=${admin.grant.approvalLimit ?? ""}`);
 

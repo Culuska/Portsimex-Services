@@ -82,7 +82,8 @@ export async function createServiceRequestAction(_prev: State, formData: FormDat
         requiredBy,
         location: d.location || null,
         assignedDepartment: d.assignedDepartment || null,
-        assignedToId: d.assignedToId || null,
+        // An officer who only sees their own jobs keeps sight of work they order.
+        assignedToId: d.assignedToId || (user.grant.assignedJobsOnly ? user.id : null),
         estimatedRevenue: d.estimatedRevenue === "" ? null : d.estimatedRevenue,
         estimatedCost: d.estimatedCost === "" ? null : d.estimatedCost,
         status: initialStatus,

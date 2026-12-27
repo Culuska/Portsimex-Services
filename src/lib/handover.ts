@@ -9,6 +9,7 @@ import { isExemptionService } from "@/lib/exemption-procedure";
 import { handoverChecklist, readServiceCharges, type ChecklistItem } from "@/lib/handover-rules";
 import { LEGACY_STAFF_PERMISSIONS, type Permission } from "@/lib/permission-catalog";
 import { serviceForm } from "@/lib/service-forms";
+import { isOpen, type RequestStatus } from "@/lib/expense-request-rules";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -37,6 +38,7 @@ export async function jobChecklist(
       service: { select: { code: true, category: true, formKey: true, handoverChecks: true } },
       details: true,
       lines: { select: { data: true, status: true, amount: true, reference: true, reversalOfId: true, reversedBy: { select: { id: true } } } },
+      expenseRequests: { select: { requestNumber: true, status: true } },
       documents: { select: { name: true, required: true, isOutput: true, received: true, waived: true } },
       expenses: {
         select: {
@@ -69,6 +71,17 @@ export async function jobChecklist(
     const reasons = form.handoverBlockers((job.details ?? {}) as Record<string, string | number | string[] | null>, job.lines.map((l) => ({ data: l.data, status: l.status, reversalOfId: l.reversalOfId, reversedBy: !!l.reversedBy })));
     items.push({ key: "service_rules", kind: "auto", level: "block", label: `${form.name}: order complete`, ok: reasons.length === 0, detail: reasons.length ? reasons.join("; ") : undefined });
   }
+  // Money given to officers must be settled first: its costs belong in the
+  // package Finance checks, and no advance stays open on a job sent to billing.
+  const openRequests = job.expenseRequests.filter((r) => isOpen(r.status as RequestStatus));
+  items.push({
+    key: "money_requests",
+    kind: "auto",
+    level: "block",
+    label: "Money requests settled",
+    ok: openRequests.length === 0,
+    detail: openRequests.length ? `${openRequests.map((r) => r.requestNumber).join(", ")} still open` : undefined,
+  });
   // Rows the service bills by itself (successful top-ups), as service charges.
   const stored = job.lines.map((l) => ({ data: l.data, status: l.status, amount: l.amount === null ? null : Number(l.amount), reference: l.reference, reversalOfId: l.reversalOfId, reversedBy: !!l.reversedBy }));
   const orderCharges = form?.billableLines ? form.billableLines((job.details ?? {}) as Record<string, string | number | string[] | null>, stored).filter((c) => c.amount > 0).map((c) => ({ description: c.description.slice(0, 200), amount: round2(c.amount) })) : [];

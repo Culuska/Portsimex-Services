@@ -122,6 +122,29 @@ export function jobScopeWhere(user: CurrentUser): Prisma.JobWhereInput {
   return and.length ? { AND: and } : {};
 }
 
+/** Expenses this user may see: on jobs in their scope, or recorded by them. Everyone else: all. */
+export function expenseScopeWhere(user: CurrentUser): Prisma.ExpenseWhereInput {
+  const jobs = jobScopeWhere(user);
+  if (Object.keys(jobs).length === 0) return {};
+  return { OR: [{ job: jobs }, { createdById: user.id }] };
+}
+
+/**
+ * Expense requests this user may see: approvers and Finance see all; others
+ * see their own and those on jobs within their scope.
+ */
+export function expenseRequestScopeWhere(user: CurrentUser): Prisma.ExpenseRequestWhereInput {
+  const g = user.grant;
+  if (g.fullAccess || g.permissions.includes("expenses.approve") || g.permissions.includes("expenses.pay")) return {};
+  return { OR: [{ requestedById: user.id }, { job: jobScopeWhere(user) }] };
+}
+
+/** Service requests this user may see: officers limited to their own jobs see the ones they made or are assigned. */
+export function requestScopeWhere(user: CurrentUser): Prisma.ServiceRequestWhereInput {
+  if (user.grant.fullAccess || !user.grant.assignedJobsOnly) return {};
+  return { OR: [{ createdById: user.id }, { assignedToId: user.id }, { jobs: { some: jobScopeWhere(user) } }] };
+}
+
 /** A job action: the permission, plus the job must be within the user's scope. */
 export async function requireJobAccess(jobId: string, ...anyOf: Permission[]) {
   const user = anyOf.length ? await requirePermission(...anyOf) : await requirePermission("jobs.view");
