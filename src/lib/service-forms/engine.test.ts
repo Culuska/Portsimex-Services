@@ -159,3 +159,32 @@ describe("export form", () => {
     expect(parseServiceForm(EXPORT_FORM, { ...base, certificates: ["Made up"] }, [], lists).errors[0]).toMatch(/not one of the choices/);
   });
 });
+
+import { MEV_FORM } from "./forms/mev";
+
+describe("MEV form", () => {
+  const order = { passportCount: "2", visaValidity: "1 year", processing: "Normal", sponsor: "UNDP", invitationLetter: "no", handover: "Courier", returnTo: "Amina, 615000000" };
+  const lists = { VISA_VALIDITY: ["1 year"] };
+  const row = (n: string, extra: Record<string, string> = {}) => ({ values: { fullName: `Person ${n}`, nationality: "Kenyan", passportNo: `P${n}`, passportExpiry: "2030-01-01", ...extra } });
+  it("needs exactly as many passport rows as passports ordered", () => {
+    expect(parseServiceForm(MEV_FORM, order, [row("1")], lists).errors).toEqual(["Enter exactly 2 passports (1 filled in)."]);
+    const ok = parseServiceForm(MEV_FORM, order, [row("1"), row("2")], lists);
+    expect(ok.errors).toEqual([]);
+    expect(ok.lines.map((l) => l.reference)).toEqual(["P1", "P2"]);
+  });
+  it("rejects expired and duplicate passports, and returns without a decision", () => {
+    const r = parseServiceForm(MEV_FORM, order, [row("1", { passportExpiry: "2020-01-01" }), row("1", { returned: "yes" })], lists);
+    expect(r.errors).toEqual(expect.arrayContaining(["Passport 1: the passport has expired.", "Passport 2: passport no. P1 is entered twice.", "Passport 2: record the decision before marking it returned."]));
+  });
+  it("blocks Finance until every passport is decided and returned", () => {
+    const d = { passportCount: 2 };
+    expect(MEV_FORM.handoverBlockers!(d, [{ data: { decision: "Approved", returned: "yes" }, status: "Approved", reversalOfId: null, reversedBy: false }])).toEqual(["1 of 2 passports recorded"]);
+    const both = [
+      { data: { decision: "Approved", returned: "yes" }, status: "Approved", reversalOfId: null, reversedBy: false },
+      { data: { decision: "Pending" }, status: "Pending", reversalOfId: null, reversedBy: false },
+    ];
+    expect(MEV_FORM.handoverBlockers!(d, both)).toEqual(["1 passport(s) without a decision", "1 passport(s) not returned"]);
+    both[1].data = { decision: "Refused", returned: "yes" };
+    expect(MEV_FORM.handoverBlockers!(d, both)).toEqual([]);
+  });
+});
