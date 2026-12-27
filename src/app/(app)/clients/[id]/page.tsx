@@ -19,6 +19,7 @@ import ActionForm from "@/components/ActionForm";
 import { fieldClass } from "@/components/field-class";
 import SimpleActionButton from "@/components/SimpleActionButton";
 import { hasPermission } from "@/lib/permission-catalog";
+import { RatesCard } from "./RatesCard";
 
 export default async function ClientDetailPage({
   params,
@@ -124,7 +125,7 @@ export default async function ClientDetailPage({
           {canCheck && client.status === "SUSPENDED" && <SimpleActionButton action={reactivateClientAction.bind(null, client.id)} label="Reactivate" />}
         </div>
       ) : (
-        <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+        <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
           <span className="font-medium text-emerald-700 dark:text-emerald-400">✓ Verified customer</span>
           {client.registrationNumber && <span>Registration {client.registrationNumber}</span>}
           {client.verifiedAt && (
@@ -142,7 +143,7 @@ export default async function ClientDetailPage({
               </div>
             </details>
           )}
-        </p>
+        </div>
       )}
 
       {creditCheck && (creditCheck.over || creditCheck.near) && (
@@ -224,6 +225,8 @@ export default async function ClientDetailPage({
           )}
         </Card>
       </div>
+
+      <RatesCard clientId={client.id} userId={viewer.id} canAdd={hasPermission(viewer.grant, "clients.manage") || hasPermission(viewer.grant, "quotes.manage")} canApprove={hasPermission(viewer.grant, "requests.approve")} />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="flex flex-col gap-6">

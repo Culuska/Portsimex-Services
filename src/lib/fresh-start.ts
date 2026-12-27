@@ -36,6 +36,7 @@ export const CLEAR_TABLES: PlanRow[] = [
   { table: "client_advances", what: "Customer advances / deposits / credit", related: "clients, invoices, jobs" },
   { table: "invoices", what: "Customer invoices", related: "clients, quotes" },
   { table: "quote_items", what: "Quotation lines", related: "quotes" },
+  { table: "quote_variations", what: "Changes to accepted quotations", related: "quotes, users" },
   { table: "supplier_payments", what: "Supplier payments", related: "supplier_bills, money_accounts" },
   { table: "purchase_requests", what: "Purchase requests", related: "expenses, vendors" },
   { table: "expenses", what: "Expenses, disbursements and job costs", related: "jobs, vendors, charge_types", files: "receiptUrl (private storage)" },
@@ -59,6 +60,7 @@ export const CLEAR_TABLES: PlanRow[] = [
 
 // Kept as they are.
 export const KEEP_TABLES: PlanRow[] = [
+  { table: "client_rates", what: "Customer agreements (agreed rates)", related: "clients, service_definitions", files: "documentUrl (private storage)" },
   { table: "users", what: "User accounts, password hashes, two-factor", related: "access_profiles" },
   { table: "access_profiles", what: "Roles and permissions", related: "users" },
   { table: "auth_tokens", what: "Password-reset / email links", related: "users" },

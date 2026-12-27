@@ -155,7 +155,7 @@ export default function DocumentPreview({
           </div>
 
           {notes && (
-            <p className="mt-6 border-t border-zinc-100 pt-4 text-sm text-zinc-500">{notes}</p>
+            <p className="mt-6 whitespace-pre-line border-t border-zinc-100 pt-4 text-sm text-zinc-500">{notes}</p>
           )}
 
           <p className="mt-8 text-sm text-zinc-500">

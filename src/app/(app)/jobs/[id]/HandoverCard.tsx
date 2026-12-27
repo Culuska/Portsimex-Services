@@ -5,6 +5,8 @@ import { fieldClass } from "@/components/field-class";
 import SimpleActionButton from "@/components/SimpleActionButton";
 import { canSubmit, FINANCE_STAGES, FINANCE_STATUS_LABEL, financeStageOf, readConfirmations, readServiceCharges, type FinanceStatus } from "@/lib/handover-rules";
 import { jobChecklist, loadHandover } from "@/lib/handover";
+import { isRateActive } from "@/lib/agreement-rules";
+import { prisma } from "@/lib/prisma";
 import {
   acceptHandoverAction,
   decideAmendmentAction,
@@ -42,8 +44,23 @@ export async function HandoverCard({
   isFinance: boolean;
 }) {
   const status = job.financeStatus as FinanceStatus;
-  const [rounds, checklist] = await Promise.all([loadHandover(job.id), jobChecklist(job.id)]);
+  const [rounds, checklist, jobRow] = await Promise.all([
+    loadHandover(job.id),
+    jobChecklist(job.id),
+    prisma.job.findUniqueOrThrow({ where: { id: job.id }, select: { clientId: true, serviceId: true } }),
+  ]);
   const latest = rounds[0];
+  // With an active agreement, the customer's agreed rate for this service is
+  // the default service charge (the officer can still change it).
+  const agreed = latest
+    ? []
+    : (await prisma.clientRate.findMany({ where: { clientId: jobRow.clientId, status: "APPROVED", OR: [{ serviceId: jobRow.serviceId }, { serviceId: null }] }, orderBy: { serviceId: "asc" } }))
+        .filter((r) => isRateActive(r))
+        .sort((a, b) => Number(b.serviceId === jobRow.serviceId) - Number(a.serviceId === jobRow.serviceId))
+        .slice(0, 3);
+  const defaults = latest
+    ? readServiceCharges(latest.serviceCharges).slice(0, 1)
+    : agreed.map((r) => ({ description: `${r.description} (agreed rate, ${r.unit})`, amount: Number(r.price) }));
   const lastReturn = rounds.find((r) => r.outcome === "RETURNED" || r.outcome === "AMENDMENT_APPROVED");
   const stageAt = financeStageOf({ financeStatus: status, ...money });
   const showSubmit = canOperate && canSubmit(status) && job.status === "COMPLETED";
@@ -119,7 +136,7 @@ export async function HandoverCard({
                     <input
                       name="chargeDescription"
                       aria-label={`Charge ${n + 1} description`}
-                      defaultValue={n === 0 && latest ? (readServiceCharges(latest.serviceCharges)[0]?.description ?? "") : ""}
+                      defaultValue={defaults[n]?.description ?? ""}
                       placeholder={n === 0 ? `${job.serviceName} -- service fee` : "Another charge (optional)"}
                       className={fieldClass}
                     />
@@ -129,7 +146,7 @@ export async function HandoverCard({
                       type="number"
                       min="0.01"
                       step="0.01"
-                      defaultValue={n === 0 && latest ? (readServiceCharges(latest.serviceCharges)[0]?.amount ?? "") : ""}
+                      defaultValue={defaults[n]?.amount ?? ""}
                       placeholder="Amount"
                       className={fieldClass}
                     />
@@ -141,6 +158,7 @@ export async function HandoverCard({
                     {formatCurrency(checklist.orderCharges.reduce((s, c) => s + c.amount, 0))} (successful, not reversed).
                   </p>
                 )}
+                {agreed.length > 0 && <p className="text-xs text-emerald-700 dark:text-emerald-400">Filled in from the customer&apos;s agreed rates -- change if the job differs.</p>}
                 <p className="text-xs text-zinc-500">
                   Costs to re-charge: {formatCurrency(checklist.billingTotal)} · All costs on this job: {formatCurrency(checklist.costTotal)}
                 </p>

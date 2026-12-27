@@ -54,6 +54,12 @@ async function resolve(user: User, kind: string, id: string): Promise<{ url: str
         (hasPermission(user.grant, "jobs.view") && (await jobVisible(user, l.request.jobId)));
       return allowed ? { url: l.receiptUrl, name: l.receiptName ?? "receipt", jobId: l.request.jobId } : null;
     }
+    // A customer's agreement document: anyone who can see customers.
+    case "client-rate": {
+      const r = await prisma.clientRate.findUnique({ where: { id }, select: { documentUrl: true, documentName: true } });
+      if (!r?.documentUrl || !hasPermission(user.grant, "clients.view")) return null;
+      return { url: r.documentUrl, name: r.documentName ?? "agreement" };
+    }
     case "supplier-bill": {
       const b = await prisma.supplierBill.findUnique({ where: { id }, select: { attachmentUrl: true, attachmentName: true } });
       if (!b?.attachmentUrl || !(hasPermission(user.grant, "bills.manage") || hasPermission(user.grant, "finance.view"))) return null;

@@ -20,10 +20,10 @@ export default function ServiceRequestForm({
   services: ServiceOption[];
   users: { id: string; name: string }[];
   canApprove: boolean;
-  defaults: { clientId?: string; quoteId?: string; quoteNumber?: string; description?: string; estimatedRevenue?: string; estimatedCost?: string };
+  defaults: { serviceIds?: string[]; clientId?: string; quoteId?: string; quoteNumber?: string; description?: string; estimatedRevenue?: string; estimatedCost?: string };
 }) {
   const [state, formAction, pending] = useActionState(createServiceRequestAction, { error: null });
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(defaults.serviceIds ?? []));
   const groups = Array.from(new Set(services.map((s) => s.categoryLabel)));
 
   function toggle(id: string) {

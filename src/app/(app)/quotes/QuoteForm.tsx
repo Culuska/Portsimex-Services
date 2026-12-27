@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { createQuoteAction } from "./actions";
 import {
   RATE_BASED_SERVICE_TYPES,
@@ -14,7 +14,13 @@ type LineItem = {
   unitPrice: string;
   serviceType: string;
   purchaseRequestId?: string;
+  // From the customer's agreed rate card.
+  rateId?: string;
+  unit?: string;
+  agreedPrice?: number;
 };
+
+export type AgreedRate = { id: string; description: string; unit: string; currency: string; price: string; serviceName: string | null };
 
 const TYPES = [
   { value: "IMPORT", label: "Import" },
@@ -34,6 +40,8 @@ export default function QuoteForm({
     id: string;
     name: string;
     serviceRates: { serviceType: string; markupPercent: string }[];
+    rates: AgreedRate[];
+    paymentTermsDays: number | null;
   }[];
   shipments: { id: string; reference: string; clientId: string }[];
   purchaseRequests: {
@@ -52,6 +60,11 @@ export default function QuoteForm({
     { description: "", quantity: "1", unitPrice: "", serviceType: "" },
   ]);
   const [clientId, setClientId] = useState("");
+  const [paymentTerms, setPaymentTerms] = useState("");
+  const termsFor = (id: string) => {
+    const days = clients.find((c) => c.id === id)?.paymentTermsDays;
+    return days ? `Payment within ${days} days of the invoice date` : "Payment on receipt of the invoice";
+  };
 
   const total = items.reduce(
     (sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0),
@@ -113,12 +126,27 @@ export default function QuoteForm({
     });
   }
 
+  function addRate(r: AgreedRate) {
+    setItems((prev) => {
+      const blank = prev.length === 1 && !prev[0].description ? prev.slice(1) : prev;
+      return [...blank, { description: r.description, quantity: "1", unitPrice: Number(r.price).toFixed(2), serviceType: "", rateId: r.id, unit: r.unit, agreedPrice: Number(r.price) }];
+    });
+  }
+
   const [defaultExpiryDate] = useState(() =>
     new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
   );
 
   return (
-    <form action={formAction} className="flex flex-col gap-4 max-w-2xl">
+    <form
+      onSubmit={(e) => {
+        // Submitted by hand so a server error doesn't clear what was typed.
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget);
+        startTransition(() => formAction(fd));
+      }}
+      className="flex flex-col gap-4 max-w-2xl"
+    >
       <div className="grid grid-cols-2 gap-4">
         <div className="flex flex-col gap-1">
           <label htmlFor="clientId" className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
@@ -129,7 +157,10 @@ export default function QuoteForm({
             name="clientId"
             required
             value={clientId}
-            onChange={(e) => setClientId(e.target.value)}
+            onChange={(e) => {
+              setClientId(e.target.value);
+              setPaymentTerms(termsFor(e.target.value));
+            }}
             className="rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500"
           >
             <option value="">Select a client</option>
@@ -199,6 +230,29 @@ export default function QuoteForm({
         />
       </div>
 
+      {selectedClient && (
+        <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-900 dark:bg-emerald-950/40">
+          <p className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">Agreed rates for this customer</p>
+          {selectedClient.rates.length === 0 ? (
+            <p className="text-sm text-zinc-500">No active agreement -- price each line.</p>
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {selectedClient.rates.map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-2 text-sm">
+                  <span>
+                    {r.description} — {r.currency} {Number(r.price).toFixed(2)} {r.unit}
+                    {r.serviceName && <span className="text-zinc-500"> · {r.serviceName}</span>}
+                  </span>
+                  <button type="button" onClick={() => addRate(r)} className="shrink-0 rounded-md border border-emerald-300 px-2 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-900">
+                    + Add to quote
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {clientId && availablePurchaseRequests.length > 0 && (
         <div className="rounded-md border border-brand-200 dark:border-brand-900 bg-brand-50 dark:bg-brand-950 p-3">
           <p className="mb-2 text-sm font-medium text-zinc-700 dark:text-zinc-300">
@@ -241,6 +295,8 @@ export default function QuoteForm({
           {items.map((item, index) => (
             <div key={index} className="flex items-center gap-2">
               <input type="hidden" name="purchaseRequestId[]" value={item.purchaseRequestId ?? ""} />
+              <input type="hidden" name="rateId[]" value={item.rateId ?? ""} />
+              <input type="hidden" name="unit[]" value={item.unit ?? ""} />
               <select
                 name="serviceType[]"
                 required
@@ -293,6 +349,11 @@ export default function QuoteForm({
                 onChange={(e) => updateItem(index, "unitPrice", e.target.value)}
                 className="w-28 rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500"
               />
+              {item.agreedPrice !== undefined && (
+                <span className={`w-24 shrink-0 text-xs ${Number(item.unitPrice) < item.agreedPrice ? "text-red-700" : "text-emerald-700"}`}>
+                  {Number(item.unitPrice) < item.agreedPrice ? "Below agreed rate -- Finance approves" : `Agreed ${item.unit ?? ""}`}
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => removeItem(index)}
@@ -315,6 +376,37 @@ export default function QuoteForm({
           Total: {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(total)}
         </p>
       </div>
+
+      <div className="flex flex-col gap-1">
+        <label htmlFor="paymentTerms" className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+          Payment terms
+        </label>
+        <input
+          id="paymentTerms"
+          name="paymentTerms"
+          maxLength={500}
+          value={paymentTerms}
+          onChange={(e) => setPaymentTerms(e.target.value)}
+          className="rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500"
+        />
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1">
+          <label htmlFor="includedServices" className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+            Included
+          </label>
+          <textarea id="includedServices" name="includedServices" rows={3} maxLength={2000} placeholder="e.g. Customs clearance, port handling, delivery to Mogadishu warehouse" className="rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500" />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="excludedServices" className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+            Not included
+          </label>
+          <textarea id="excludedServices" name="excludedServices" rows={3} maxLength={2000} placeholder="e.g. Customs duties and taxes, storage beyond 5 free days, insurance" className="rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500" />
+        </div>
+      </div>
+      <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+        <input type="checkbox" name="withExemption" className="h-4 w-4" /> The customer also wants a duty exemption (opens a linked -EX job)
+      </label>
 
       <div className="flex flex-col gap-1">
         <label htmlFor="notes" className="text-sm font-medium text-zinc-700 dark:text-zinc-300">

@@ -13,7 +13,7 @@ export default async function QuotePrintPage({
   const { id } = await params;
   const quote = await prisma.quote.findUnique({
     where: { id },
-    include: { client: true, items: true },
+    include: { client: true, items: { include: { variation: { select: { status: true, number: true } } } } },
   });
 
   if (!quote) notFound();
@@ -29,14 +29,23 @@ export default async function QuotePrintPage({
         clientName={quote.client.name}
         clientAddress={quote.client.address}
         clientEmail={quote.client.email}
-        items={quote.items.map((item) => ({
+        // The quotation as agreed: its own lines plus approved variations.
+        items={quote.items.filter((item) => !item.variation || item.variation.status === "APPROVED").map((item) => ({
           id: item.id,
           serviceLabel: item.serviceType ? SERVICE_TYPE_LABELS[item.serviceType] : null,
-          description: item.description,
+          description: `${item.description}${item.unit ? ` (${item.unit})` : ""}${item.variation ? ` -- variation ${item.variation.number}` : ""}`,
           quantity: item.quantity.toString(),
           unitPrice: item.unitPrice.toString(),
         }))}
-        notes={quote.notes}
+        notes={[
+          quote.notes,
+          quote.paymentTerms && `Payment terms: ${quote.paymentTerms}`,
+          quote.includedServices && `Included: ${quote.includedServices}`,
+          quote.excludedServices && `Not included: ${quote.excludedServices}`,
+          quote.withExemption && "Includes processing of the duty exemption.",
+        ]
+          .filter(Boolean)
+          .join("\n\n") || null}
       />
     </div>
   );

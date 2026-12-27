@@ -22,8 +22,12 @@ export default async function NewServiceRequestPage({
       orderBy: { name: "asc" },
       select: { id: true, name: true },
     }),
-    quoteId ? prisma.quote.findUnique({ where: { id: quoteId }, include: { items: true } }) : null,
+    quoteId ? prisma.quote.findUnique({ where: { id: quoteId }, include: { items: { include: { variation: { select: { status: true } } } } } }) : null,
   ]);
+  // Only an accepted quotation becomes a request; its approved variations count.
+  const usable = quote && quote.status === "ACCEPTED" ? quote : null;
+  const quoteItems = usable ? usable.items.filter((i) => !i.variation || i.variation.status === "APPROVED") : [];
+  const exemption = usable?.withExemption ? services.find((s) => s.code === "TAX_EXEMPTION") : undefined;
 
   return (
     <div>
@@ -37,11 +41,12 @@ export default async function NewServiceRequestPage({
         users={users}
         canApprove={hasPermission(session.grant, "requests.approve")}
         defaults={{
-          clientId: quote?.clientId ?? clientId,
-          quoteId: quote?.id,
-          quoteNumber: quote?.quoteNumber,
-          description: quote ? [`From quotation ${quote.quoteNumber}:`, ...quote.items.map((i) => `- ${i.description}`), quote.notes ?? ""].join("\n").trim() : undefined,
-          estimatedRevenue: quote ? String(invoiceTotal(quote.items)) : undefined,
+          clientId: usable?.clientId ?? clientId,
+          quoteId: usable?.id,
+          quoteNumber: usable?.quoteNumber,
+          serviceIds: exemption ? [exemption.id] : undefined,
+          description: usable ? [`From quotation ${usable.quoteNumber}:`, ...quoteItems.map((i) => `- ${i.description}`), usable.notes ?? ""].join("\n").trim() : undefined,
+          estimatedRevenue: usable ? String(invoiceTotal(quoteItems)) : undefined,
         }}
       />
     </div>

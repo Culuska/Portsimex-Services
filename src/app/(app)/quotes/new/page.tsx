@@ -2,6 +2,7 @@ import { requirePermission } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/ui";
 import QuoteForm from "../QuoteForm";
+import { isRateActive } from "@/lib/agreement-rules";
 
 export default async function NewQuotePage({
   searchParams,
@@ -17,6 +18,8 @@ export default async function NewQuotePage({
         id: true,
         name: true,
         serviceRates: { select: { serviceType: true, markupPercent: true } },
+        paymentTermsDays: true,
+        rates: { where: { status: "APPROVED" }, select: { id: true, description: true, unit: true, currency: true, price: true, effectiveFrom: true, effectiveTo: true, status: true, service: { select: { name: true } } } },
       },
     }),
     prisma.shipment.findMany({
@@ -42,6 +45,10 @@ export default async function NewQuotePage({
             serviceType: r.serviceType,
             markupPercent: r.markupPercent.toString(),
           })),
+          // Only rates valid today are offered.
+          rates: c.rates
+            .filter((r) => isRateActive(r))
+            .map((r) => ({ id: r.id, description: r.description, unit: r.unit, currency: r.currency, price: r.price.toString(), serviceName: r.service?.name ?? null })),
         }))}
         shipments={shipments}
         purchaseRequests={purchaseRequests.map((pr) => ({

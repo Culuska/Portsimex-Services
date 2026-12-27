@@ -65,6 +65,7 @@ export async function createServiceRequestAction(_prev: State, formData: FormDat
   if (d.quoteId) {
     const quote = await prisma.quote.findUnique({ where: { id: d.quoteId }, include: { serviceRequest: true } });
     if (!quote || quote.clientId !== d.clientId) return { error: "That quotation belongs to a different client." };
+    if (quote.status !== "ACCEPTED") return { error: "Only an accepted quotation can become a request -- record the customer's acceptance on the quotation first." };
     if (quote.serviceRequest) return { error: `Quotation already converted to ${quote.serviceRequest.requestNumber}.` };
   }
 
