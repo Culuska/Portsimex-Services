@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requirePermission } from "@/lib/session";
+import { isSuperAdmin } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { emailConfigured } from "@/lib/email";
 import { Card, PageHeader } from "@/components/ui";
@@ -9,7 +10,7 @@ import { LOGIN_RULES, PASSWORD_MIN_LENGTH } from "@/lib/security-rules";
 import { saveSettingsAction } from "./actions";
 
 export default async function SettingsPage() {
-  await requirePermission("settings.manage");
+  const me = await requirePermission("settings.manage");
   const s = await getSettings();
   return (
     <div>
@@ -83,6 +84,15 @@ export default async function SettingsPage() {
         </Card>
       </div>
 
+      {isSuperAdmin(me.role) && (
+        <Card className="mt-6">
+          <h2 className="mb-1 font-semibold">Start fresh</h2>
+          <p className="mb-2 text-sm text-zinc-600 dark:text-zinc-400">Clear all test jobs, requests, invoices, payments and other transactions (after downloading a backup). Super Admin only.</p>
+          <Link href="/settings/fresh-start" className="text-sm font-medium text-red-700 hover:underline dark:text-red-400">
+            Open Start fresh →
+          </Link>
+        </Card>
+      )}
     </div>
   );
 }
