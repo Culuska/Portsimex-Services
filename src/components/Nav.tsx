@@ -20,15 +20,17 @@ const GROUPS: { key: string; label: string; icon: string; links: NavLink[] }[] =
     icon: "jobs",
     label: "Work",
     links: [
-      { icon: "summary", href: "/overview", label: "Operations summary", anyOf: ["reports.operational"] },
-      { icon: "jobs", href: "/jobs", label: "Jobs", anyOf: ["jobs.view"] },
-      { icon: "import", href: "/import", label: "Import", anyOf: ["jobs.view"] },
-      { icon: "export", href: "/export", label: "Export", anyOf: ["jobs.view"] },
-      { icon: "fleet", href: "/fleet", label: "Fleet", anyOf: ["jobs.view"] },
-      { icon: "wallet", href: "/expense-requests", label: "Expense requests", anyOf: ["expenses.create", "expenses.approve", "expenses.pay"] },
-      { icon: "inbox", href: "/service-requests", label: "Customer requests", anyOf: ["requests.manage", "requests.approve"] },
-      { icon: "government", href: "/cases", label: "Government cases", anyOf: ["jobs.view"] },
-      { icon: "clock", href: "/reminders", label: "Follow-ups", anyOf: ["jobs.view"] },
+      // In the order of the daily flow: request -> quotation -> job -> follow-up and money.
+      { section: "Overview", icon: "summary", href: "/overview", label: "Operations summary", anyOf: ["reports.operational"] },
+      { section: "Requests", icon: "inbox", href: "/service-requests", label: "Customer requests", anyOf: ["requests.manage", "requests.approve"] },
+      { section: "Requests", icon: "invoice", href: "/quotes", label: "Quotations", anyOf: ["quotes.manage"] },
+      { section: "Jobs", icon: "jobs", href: "/jobs", label: "All jobs", anyOf: ["jobs.view"] },
+      { section: "Jobs", icon: "import", href: "/import", label: "Import", anyOf: ["jobs.view"] },
+      { section: "Jobs", icon: "export", href: "/export", label: "Export", anyOf: ["jobs.view"] },
+      { section: "Jobs", icon: "fleet", href: "/fleet", label: "Fleet", anyOf: ["jobs.view"] },
+      { section: "Jobs", icon: "government", href: "/cases", label: "Government cases", anyOf: ["jobs.view"] },
+      { section: "Follow-up and money", icon: "clock", href: "/reminders", label: "Follow-ups", anyOf: ["jobs.view"] },
+      { section: "Follow-up and money", icon: "wallet", href: "/expense-requests", label: "Expense requests", anyOf: ["expenses.create", "expenses.approve", "expenses.pay"] },
     ],
   },
   {
@@ -37,7 +39,6 @@ const GROUPS: { key: string; label: string; icon: string; links: NavLink[] }[] =
     label: "Customers",
     links: [
       { href: "/clients", label: "Customers", anyOf: ["clients.view"] },
-      { href: "/quotes", label: "Quotations", anyOf: ["quotes.manage"] },
     ],
   },
   {
@@ -255,11 +256,16 @@ export default function Nav({
             <div key={g.key} className="mt-3">
               <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">{g.label}</p>
               <div className="flex flex-col gap-0.5">
-                {g.links.map((l) => (
-                  <Link key={l.href} href={l.href} onClick={onNavigate} className={linkClass(isActive(l.href))}>
-                    <Icon name={l.icon ?? g.icon} className="h-[18px] w-[18px]" />
-                    {l.label}
-                  </Link>
+                {g.links.map((l, i) => (
+                  <div key={l.href}>
+                    {l.section && l.section !== g.links[i - 1]?.section && (
+                      <p className={`px-3 pb-0.5 text-[11px] font-medium text-zinc-400 ${i > 0 ? "pt-2" : ""}`}>{l.section}</p>
+                    )}
+                    <Link href={l.href} onClick={onNavigate} className={linkClass(isActive(l.href))}>
+                      <Icon name={l.icon ?? g.icon} className="h-[18px] w-[18px]" />
+                      {l.label}
+                    </Link>
+                  </div>
                 ))}
               </div>
               <span className="mx-3 mt-3 block h-px bg-zinc-200 dark:bg-zinc-800" />
