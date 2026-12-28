@@ -160,7 +160,7 @@ export default async function ManagementDashboard({ me, tabs, range }: { me: Cur
                   ["Revenue", f.totals.revenue, "/finance/reports/profit-loss"],
                   ["Expenses", f.totals.expenses, "/finance/reports/profit-loss"],
                   ["Net result", f.totals.net, "/finance/reports/profit-loss"],
-                  ["Payments received", f.received, "/invoices?f=paid"],
+                  ["Payments received", f.received, `/finance/payments?range=${p.key}`],
                   ["Owed by customers", d.kpi.receivable, "/invoices?f=unpaid"],
                   ["Owed to suppliers", f.payables, "/finance/bills"],
                 ].map(([label, value, href]) => (

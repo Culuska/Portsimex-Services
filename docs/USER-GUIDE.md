@@ -95,7 +95,7 @@ arrow next to the logo.
   Costs and charges already billed are never billed again. Invoices above
   the approval limit (Settings) need approval by someone other than the
   person who prepared them, then **Issue invoice**.
-- **Customer payments:** record them on the invoice. A fully paid invoice
+- **Customer payments:** record them on the invoice; **Finance → Customer payments** lists every payment received, by period, customer and method. A fully paid invoice
   takes no more payments, and the same bank or mobile-money reference can't
   be recorded twice for one customer. Extra money is kept as customer credit.
 - **Close job** once it is invoiced and paid.

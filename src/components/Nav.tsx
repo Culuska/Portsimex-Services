@@ -6,7 +6,8 @@ import { useSyncExternalStore } from "react";
 import type { Role } from "@/lib/roles";
 import { Icon } from "@/components/icons";
 
-type NavLink = { href: string; label: string; anyOf?: string[]; icon?: string };
+// `section` starts a small heading inside a department (e.g. Finance → Receivables).
+type NavLink = { href: string; label: string; anyOf?: string[]; icon?: string; section?: string };
 
 // The menu is grouped by what people do, in plain words; each link shows
 // only to users holding one of its permissions (pages and actions enforce
@@ -44,17 +45,18 @@ const GROUPS: { key: string; label: string; icon: string; links: NavLink[] }[] =
     icon: "finance",
     label: "Finance",
     links: [
-      { href: "/finance/handover", label: "Jobs from Operations", anyOf: ["invoices.manage", "finance.view"] },
-      { href: "/invoices", label: "Invoices", anyOf: ["invoices.view"] },
-      { href: "/expenses", label: "Expenses", anyOf: ["expenses.view"] },
-      { href: "/finance/bills", label: "Supplier bills", anyOf: ["finance.view", "bills.manage"] },
-      { href: "/finance/advances", label: "Customer advances", anyOf: ["finance.view", "payments.record"] },
-      { href: "/finance/cheques", label: "Cheques", anyOf: ["expenses.pay", "bills.pay", "payments.authorize", "finance.banking"] },
-      { href: "/finance/reconcile", label: "Bank reconciliation", anyOf: ["finance.banking"] },
-      { href: "/finance", label: "Cash & bank", anyOf: ["finance.view"] },
-      { href: "/reports", label: "Profit by job", anyOf: ["reports.operational"] },
-      { href: "/finance/reports/profit-loss", label: "Financial reports", anyOf: ["reports.financial"] },
-      { href: "/accounting", label: "Accounting", anyOf: ["reports.financial"] },
+      { section: "Receivables", href: "/finance/handover", label: "Jobs to check", anyOf: ["invoices.manage", "finance.view"] },
+      { section: "Receivables", href: "/invoices", label: "Invoices", anyOf: ["invoices.view"] },
+      { section: "Receivables", href: "/finance/payments", label: "Customer payments", anyOf: ["invoices.view", "payments.record", "finance.view"] },
+      { section: "Receivables", href: "/finance/advances", label: "Customer advances", anyOf: ["finance.view", "payments.record"] },
+      { section: "Payables", href: "/expenses", label: "Expenses", anyOf: ["expenses.view"] },
+      { section: "Payables", href: "/finance/bills", label: "Supplier bills", anyOf: ["finance.view", "bills.manage"] },
+      { section: "Payables", href: "/finance/cheques", label: "Cheques", anyOf: ["expenses.pay", "bills.pay", "payments.authorize", "finance.banking"] },
+      { section: "Cash & bank", href: "/finance", label: "Cash & bank accounts", anyOf: ["finance.view"] },
+      { section: "Cash & bank", href: "/finance/reconcile", label: "Bank reconciliation", anyOf: ["finance.banking"] },
+      { section: "Reports", href: "/reports", label: "Profit by job", anyOf: ["reports.operational"] },
+      { section: "Reports", href: "/finance/reports/profit-loss", label: "Financial reports", anyOf: ["reports.financial"] },
+      { section: "Reports", href: "/accounting", label: "Accounting", anyOf: ["reports.financial"] },
     ],
   },
   {
@@ -296,10 +298,15 @@ export default function Nav({
             </button>
             {expanded && (
               <div className="mb-1 ml-5 mt-0.5 flex flex-col gap-0.5 border-l border-zinc-200 pl-2 dark:border-zinc-800">
-                {g.links.map((l) => (
-                  <Link key={l.href} href={l.href} onClick={onNavigate} className={linkClass(isActive(l.href), true)}>
-                    {l.label}
-                  </Link>
+                {g.links.map((l, i) => (
+                  <div key={l.href}>
+                    {l.section && l.section !== g.links[i - 1]?.section && (
+                      <p className={`px-3 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 ${i > 0 ? "pt-2" : "pt-1"}`}>{l.section}</p>
+                    )}
+                    <Link href={l.href} onClick={onNavigate} className={linkClass(isActive(l.href), true)}>
+                      {l.label}
+                    </Link>
+                  </div>
                 ))}
               </div>
             )}

@@ -40,7 +40,7 @@ export default async function FinanceDashboard({ me, tabs, range, filters }: { m
 
       <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
         <KpiCard icon="invoice" label="Total invoiced" value={formatCurrency(k.invoiced.amount)} sub={`${k.invoiced.count} invoice${k.invoiced.count === 1 ? "" : "s"}`} delta={k.invoiced.delta} href="/invoices?f=all" tone="navy" />
-        <KpiCard icon="check" label="Payments received" value={formatCurrency(k.received.amount)} sub={`${k.received.count} payment${k.received.count === 1 ? "" : "s"}`} delta={k.received.delta} href="/invoices?f=paid" tone="green" />
+        <KpiCard icon="check" label="Payments received" value={formatCurrency(k.received.amount)} sub={`${k.received.count} payment${k.received.count === 1 ? "" : "s"}`} delta={k.received.delta} href={`/finance/payments?range=${p.key}`} tone="green" />
         <KpiCard icon="receivable" label="Outstanding" value={formatCurrency(k.outstanding.amount)} sub={`${k.outstanding.count} unpaid`} href="/invoices?f=unpaid" tone="amber" />
         <KpiCard icon="alert" label="Overdue invoices" value={k.overdue.count} sub={formatCurrency(k.overdue.amount)} href="/invoices?f=overdue" tone="red" />
         <KpiCard icon="expense" label="Total expenses" value={formatCurrency(k.expenses.amount)} delta={k.expenses.delta} href={can("reports.financial") ? "/finance/reports/profit-loss" : "/expenses"} tone="violet" />
