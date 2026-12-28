@@ -66,28 +66,19 @@ const GROUPS: { key: string; label: string; icon: string; links: NavLink[] }[] =
     icon: "settings",
     label: "Settings",
     links: [
-      { href: "/users", label: "Users & roles", anyOf: ["users.manage"] },
-      { href: "/settings", label: "Company settings", anyOf: ["settings.manage"] },
-      { href: "/services", label: "Services & procedures", anyOf: ["catalog.manage"] },
-      { href: "/charges", label: "Charges & prices", anyOf: ["catalog.manage"] },
+      { section: "Company", href: "/settings", label: "Company settings", anyOf: ["settings.manage"] },
+      { section: "Company", href: "/users", label: "Users & roles", anyOf: ["users.manage"] },
+      { section: "Company", href: "/audit", label: "History log", anyOf: ["audit.view"] },
+      { section: "Services", href: "/services", label: "Services & procedures", anyOf: ["catalog.manage"] },
+      { section: "Services", href: "/charges", label: "Charges & prices", anyOf: ["catalog.manage"] },
+      { section: "Services", href: "/settings/lists", label: "Dropdown lists", anyOf: ["catalog.manage"] },
       // Kept for expenses, supplier bills and port handling (ARIMAS, ALPERAK).
-      { href: "/vendors", label: "Suppliers list", anyOf: ["catalog.manage"] },
-      { href: "/settings/lists", label: "Dropdown lists", anyOf: ["catalog.manage"] },
-      { href: "/agencies", label: "Government offices", anyOf: ["agencies.manage"] },
-      { href: "/audit", label: "History log", anyOf: ["audit.view"] },
+      { section: "Directories", href: "/vendors", label: "Suppliers list", anyOf: ["catalog.manage"] },
+      { section: "Directories", href: "/agencies", label: "Government offices", anyOf: ["agencies.manage"] },
     ],
   },
-  {
-    key: "old",
-    icon: "archive",
-    label: "Old screens",
-    links: [
-      { href: "/shipments", label: "Shipments (old)", anyOf: ["__admin__"] },
-      { href: "/ministries", label: "Exemption registry (old)", anyOf: ["__admin__"] },
-      { href: "/ministry", label: "Exemption queue (old)", anyOf: ["__admin__"] },
-      { href: "/deliveries", label: "Deliveries (old)", anyOf: ["__admin__"] },
-    ],
-  },
+  // The first version's screens (old shipments, exemption registry and queue,
+  // deliveries) are off the menu; their pages still open from old links.
 ];
 
 const NEW_WORK: NavLink = { href: "/work/new", label: "New work", anyOf: ["requests.manage"] };

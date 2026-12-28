@@ -13,7 +13,7 @@ export default async function VendorsPage() {
   return (
     <div>
       <PageHeader
-        title="Vendors"
+        title="Suppliers"
         description="Subcontractors and suppliers you pay for services"
         action={<ButtonLink href="/vendors/new">New vendor</ButtonLink>}
       />
