@@ -51,8 +51,9 @@ export async function ShipmentBoard({ direction, searchParams }: { direction: Di
     .map((j) => ({ j, d: detailsOf(j.details) as Record<string, unknown> }))
     .filter(({ d }) => !mode || jobFreightMode(d) === mode);
   const active = tab.key === "active" ? rows : [];
-  const today = new Date().toISOString().slice(0, 10);
-  const week = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  const week = new Date(now.getTime() + 7 * 86_400_000).toISOString().slice(0, 10);
   const soon = active.filter(({ d }) => {
     const k = keyDateOf(direction, d);
     return k !== null && k >= today && k <= week;
