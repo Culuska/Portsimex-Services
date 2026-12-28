@@ -15,6 +15,7 @@ import { nextInvoiceNumber } from "@/lib/numbering";
 import { detailsOf, financialsOf, jobFinanceSelect, syncServiceRequestStatus } from "@/lib/jobs";
 import { isExpenseBilled, type InvoiceStatus } from "@/lib/job-finance";
 import {
+  archiveBlocker,
   assertJobTransition,
   checkCompleteStage,
   closureBlockers,
@@ -165,6 +166,38 @@ export async function cancelJobAction(jobId: string, _prev: State, formData: For
       message: `${job.jobNumber} cancelled: ${parsed.data.reason}`,
     });
     await syncServiceRequestStatus(tx, job.serviceRequestId);
+  });
+  refresh(jobId);
+  return ok;
+}
+
+export async function setJobArchivedAction(jobId: string, archive: boolean): Promise<State> {
+  const user = await requireJobAccess(jobId, "jobs.supervise");
+  const job = await prisma.job.findUniqueOrThrow({
+    where: { id: jobId },
+    select: {
+      jobNumber: true,
+      status: true,
+      archivedAt: true,
+      _count: { select: { expenseRequests: { where: { status: { notIn: ["REJECTED", "CANCELLED", "CLOSED"] } } } } },
+    },
+  });
+  if (!!job.archivedAt === archive) return ok;
+  if (archive) {
+    const blocker = archiveBlocker(job.status, job._count.expenseRequests);
+    if (blocker) return { error: blocker };
+  }
+  await prisma.$transaction(async (tx) => {
+    await tx.job.update({ where: { id: jobId }, data: { archivedAt: archive ? new Date() : null } });
+    await audit(tx, user, {
+      action: archive ? "JOB_ARCHIVED" : "JOB_UNARCHIVED",
+      module: "Jobs",
+      entityType: "Job",
+      entityId: jobId,
+      reference: job.jobNumber,
+      jobId,
+      message: `${job.jobNumber} ${archive ? "archived" : "restored from the archive"}.`,
+    });
   });
   refresh(jobId);
   return ok;

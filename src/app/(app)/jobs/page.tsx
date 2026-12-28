@@ -59,6 +59,7 @@ function statusFilter(key: string): Prisma.JobWhereInput {
     case "cancelled":
       return { status: "CANCELLED" };
     case "all":
+    case "archived":
       return {};
     default:
       return { status: ACTIVE };
@@ -83,6 +84,7 @@ const FILTER_GROUPS = [
     ["closed", "Closed"],
     ["cancelled", "Cancelled"],
     ["all", "All"],
+    ["archived", "Archived"],
   ],
 ] as const;
 const COUNTED = ["active", "today", "overdue", "waiting"] as const;
@@ -106,6 +108,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   const where: Prisma.JobWhereInput = {
     ...jobScopeWhere(me),
     ...statusFilter(f),
+    archivedAt: f === "archived" ? { not: null } : null,
     ...(category ? { service: { category } } : {}),
     ...(mine ? { responsibleId: session.user.id } : {}),
     ...(q ? { OR: [{ jobNumber: { contains: q, mode: "insensitive" } }, { title: { contains: q, mode: "insensitive" } }, { client: { name: { contains: q, mode: "insensitive" } } }] } : {}),
@@ -117,7 +120,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     include: { client: true, service: true, responsible: true, stages: true, documents: true, ...jobFinanceSelect },
   });
   const counts = Object.fromEntries(
-    await Promise.all(COUNTED.map(async (k) => [k, await prisma.job.count({ where: { ...jobScopeWhere(me), ...statusFilter(k) } })] as const)),
+    await Promise.all(COUNTED.map(async (k) => [k, await prisma.job.count({ where: { ...jobScopeWhere(me), ...statusFilter(k), archivedAt: null } })] as const)),
   ) as Record<(typeof COUNTED)[number], number>;
   // Where each job is on the request -> ... -> closed journey; the finance
   // filters (to invoice / awaiting payment / ready to close) come from it.

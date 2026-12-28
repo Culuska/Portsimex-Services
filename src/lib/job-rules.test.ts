@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  archiveBlocker,
   assertJobTransition,
   checkCompleteStage,
   closureBlockers,
@@ -129,5 +130,14 @@ describe("SLA", () => {
     expect(computeDueDate(start, 2, new Date(2026, 9, 5))?.getDate()).toBe(3);
     expect(computeDueDate(start, 0, null)?.getDate()).toBe(1);
     expect(computeDueDate(start, null, null)).toBeNull();
+  });
+});
+
+describe("archiveBlocker", () => {
+  it("allows only finished jobs with no open money requests", () => {
+    expect(archiveBlocker("CLOSED", 0)).toBeNull();
+    expect(archiveBlocker("CANCELLED", 0)).toBeNull();
+    expect(archiveBlocker("COMPLETED", 0)).toMatch(/closed or cancelled/);
+    expect(archiveBlocker("CANCELLED", 1)).toMatch(/still open/);
   });
 });

@@ -38,6 +38,13 @@ function label(status: string) {
   return status.replace(/_/g, " ").toLowerCase();
 }
 
+/** Why a job can't be archived yet, or null if it can. */
+export function archiveBlocker(status: JobStatus, openMoneyRequests: number): string | null {
+  if (status !== "CLOSED" && status !== "CANCELLED") return "Only closed or cancelled jobs can be archived.";
+  if (openMoneyRequests > 0) return "Money requests on this job are still open. Settle or cancel them first.";
+  return null;
+}
+
 /** Required supporting documents still missing (output documents excluded -- they arrive at the end). */
 export function missingRequiredDocuments(docs: DocLike[]): DocLike[] {
   return docs.filter((d) => d.required && !d.isOutput && !d.received && !d.waived);
