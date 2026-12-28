@@ -59,3 +59,25 @@ succeeds.
   to confirm.
 - Password-reset emails need the email service (Resend) configured on the
   live site.
+
+## Re-check, 28 December 2026
+
+After the dashboards, menu changes, email-only customers and the invoice
+safeguards, run again on the test copy:
+
+- **Every page as 8 roles** (Super Admin, Operations Manager, Finance
+  Manager, Accountant, and the Logistics, Communication, Customs/Tax and
+  Fleet officers): 175 pages and about 1,000 linked pages opened. No server
+  error, broken link, browser error, or menu item leading to "no access".
+- **Cross-department journey, email request:** officer enters the emailed
+  request → manager quotes and records the email acceptance → approves →
+  officer assigned, money request (approve, pay, receipts, verify, return)
+  → steps and documents → completed → manager sends to Finance → accepted
+  → invoice (second-person approval above the limit) → payment → closed.
+  Books balance.
+- **Controls:** all money controls, the Top-up flow and the job-assignment
+  rule pass; customer logins are refused; a hand-made invoice can't bill a
+  job Finance hasn't accepted.
+- **Dashboards:** every card matches its list; 113 dashboard links open.
+- **Code:** type check clean, no lint errors, 269 automated tests pass,
+  production build succeeds, and the server logged no errors during the run.
