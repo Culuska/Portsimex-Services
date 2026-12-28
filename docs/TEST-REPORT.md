@@ -103,7 +103,7 @@ get a notification, and does the job show in their **My work**?
 | Invoice 920 (over the 500 limit), approval asked | Finance | Super Admin | Approve an invoice before it is issued |
 | Approved, issued | Super Admin, Finance | Finance | Collect payment |
 | Paid | Finance | -- | Close the job |
-| Closed; books balance | Finance | -- | -- |
+| Closed; books balance | Finance | Officer ("paid and closed") | -- |
 
 **Gaps found and fixed:**
 

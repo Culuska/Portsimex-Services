@@ -139,6 +139,9 @@ export async function moveJobAction(jobId: string, move: Move): Promise<State> {
       const managers = (await usersWithPermission("jobs.supervise", tx)).filter((id) => id !== user.id);
       await notify(tx, managers, jobId, `${user.name ?? "An officer"} completed ${job.jobNumber} -- review it and send it to Finance.`);
     }
+    if (move === "CLOSE" && job.responsibleId && job.responsibleId !== user.id) {
+      await notify(tx, [job.responsibleId], jobId, `${job.jobNumber} is paid and closed -- nothing more to do on it.`);
+    }
   });
   refresh(jobId);
   return ok;
