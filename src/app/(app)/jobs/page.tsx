@@ -98,10 +98,10 @@ function initials(name: string) {
     .join("");
 }
 
-export default async function JobsPage({ searchParams }: { searchParams: Promise<{ f?: string; cat?: string; mine?: string; q?: string; op?: string }> }) {
+export default async function JobsPage({ searchParams }: { searchParams: Promise<{ f?: string; cat?: string; mine?: string; q?: string; op?: string; who?: string }> }) {
   const me = await requirePermission("jobs.view");
   const session = { user: me };
-  const { f = "active", cat, mine, q, op } = await searchParams;
+  const { f = "active", cat, mine, q, op, who } = await searchParams;
   const queue = op && op in OPERATION_QUEUES ? (op as OperationQueue) : undefined;
   const category = SERVICE_CATEGORIES.includes(cat as ServiceCategory) ? (cat as ServiceCategory) : undefined;
 
@@ -110,7 +110,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     ...statusFilter(f),
     archivedAt: f === "archived" ? { not: null } : null,
     ...(category ? { service: { category } } : {}),
-    ...(mine ? { responsibleId: session.user.id } : {}),
+    ...(mine ? { responsibleId: session.user.id } : who ? { responsibleId: who } : {}),
     ...(q ? { OR: [{ jobNumber: { contains: q, mode: "insensitive" } }, { title: { contains: q, mode: "insensitive" } }, { client: { name: { contains: q, mode: "insensitive" } } }] } : {}),
   };
   const jobs = await prisma.job.findMany({

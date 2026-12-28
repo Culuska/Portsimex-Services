@@ -15,6 +15,7 @@ import { summarize } from "@/lib/job-finance";
 import { missingRequiredDocuments, slaState } from "@/lib/job-rules";
 import { SERVICE_CATEGORIES, SERVICE_CATEGORY_LABELS } from "@/lib/service-templates";
 import { Badge, Card, EmptyState, StatCard } from "@/components/ui";
+import { roleSummary } from "@/lib/role-summary";
 
 // Scoped roles land on their own portal -- this dashboard shows
 // company-wide operational and financial data that isn't appropriate for them.
@@ -338,6 +339,7 @@ export default async function DashboardPage() {
     }
   });
   todos.sort((a, b) => a.rank - b.rank);
+  const role = roleSummary(me.grant, me.profileName);
 
   return (
     <div>
@@ -346,8 +348,49 @@ export default async function DashboardPage() {
         <p className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-zinc-500">
           <span className="rounded-full bg-brand-600 px-2.5 py-0.5 text-xs font-semibold text-white">{me.profileName ?? "Staff"}</span>
           <span className="text-zinc-400">· {formatDate(new Date())}</span>
+          {can("reports.operational") && (
+            <Link href="/overview" className="ml-auto rounded-md border border-zinc-300 px-3 py-1 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">
+              Operations summary →
+            </Link>
+          )}
         </p>
       </div>
+
+      <details className="group mb-6 rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
+        <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 px-5 py-3 text-sm [&::-webkit-details-marker]:hidden">
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden className="text-zinc-400 transition-transform group-open:rotate-90">
+            <path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          </svg>
+          <span className="font-semibold text-zinc-900 dark:text-zinc-50">My role: {role.title}</span>
+          <span className="text-zinc-500">
+            -- {role.jobTypes} · {role.scope.toLowerCase()}
+          </span>
+        </summary>
+        <div className="grid grid-cols-1 gap-4 border-t border-zinc-100 px-5 py-4 text-sm md:grid-cols-2 dark:border-zinc-800">
+          <div>
+            <p className="mb-1 font-medium text-zinc-800 dark:text-zinc-200">What you can do</p>
+            {role.can.length ? (
+              <ul className="list-disc pl-5 text-zinc-700 dark:text-zinc-300">
+                {role.can.map((c) => (
+                  <li key={c}>{c}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-zinc-500">View only.</p>
+            )}
+          </div>
+          {role.handsOff.length > 0 && (
+            <div>
+              <p className="mb-1 font-medium text-zinc-800 dark:text-zinc-200">Where your work goes next</p>
+              <ul className="list-disc pl-5 text-zinc-700 dark:text-zinc-300">
+                {role.handsOff.map((h) => (
+                  <li key={h}>{h}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </details>
 
       <section className="mb-8 rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
