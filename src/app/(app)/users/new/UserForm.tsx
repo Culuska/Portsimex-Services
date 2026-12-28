@@ -1,5 +1,6 @@
 "use client";
 
+import { CUSTOMER_PORTAL_ENABLED } from "@/lib/portal-rules";
 import { useActionState, useState } from "react";
 
 type ActionState = { error: string | null };
@@ -65,7 +66,10 @@ export default function UserForm({
   const [profileId, setProfileId] = useState(defaultValues?.accessProfileId ?? "");
   // Super Admin is offered only on the Super Admin's own account (there is just one).
   const roleOptions = Object.entries(ROLE_LABELS).filter(
-    ([value]) => (value !== "ADMIN" || defaultValues?.role === "ADMIN") && (value !== "SUPERVISOR" || canGrantSuperAdmin || defaultValues?.role === "SUPERVISOR"),
+    ([value]) =>
+      (value !== "ADMIN" || defaultValues?.role === "ADMIN") &&
+      (value !== "SUPERVISOR" || canGrantSuperAdmin || defaultValues?.role === "SUPERVISOR") &&
+      (value !== "CUSTOMER" || CUSTOMER_PORTAL_ENABLED || defaultValues?.role === "CUSTOMER"),
   );
   const profile = profiles.find((p) => p.id === profileId);
   const isEdit = Boolean(defaultValues);

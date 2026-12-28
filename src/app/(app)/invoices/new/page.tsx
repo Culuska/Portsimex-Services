@@ -21,11 +21,16 @@ export default async function NewInvoicePage({
     // one-click alternative to building the invoice from scratch (see
     // convertQuoteToInvoiceAction, reused as-is below).
     prisma.quote.findMany({
-      where: { status: "ACCEPTED", invoice: null },
+      // Only quotations with no job opened from them (e.g. a deposit billed up front).
+      where: { status: "ACCEPTED", invoice: null, OR: [{ serviceRequest: null }, { serviceRequest: { jobs: { none: { status: { not: "CANCELLED" } } } } }] },
       include: { items: true },
       orderBy: { issueDate: "desc" },
     }),
-    attributableJobs(prisma),
+    // Only jobs Finance has accepted can carry invoice lines.
+    attributableJobs(prisma).then(async (all) => {
+      const ok = new Set((await prisma.job.findMany({ where: { id: { in: all.map((j) => j.id) }, financeStatus: "ACCEPTED" }, select: { id: true } })).map((j) => j.id));
+      return all.filter((j) => ok.has(j.id));
+    }),
   ]);
 
   return (

@@ -4,6 +4,7 @@
 // alone creates accounts). The customer sets their own password from a
 // one-time link -- emailed when email is set up, otherwise shown once for
 // the admin to send. No password is ever chosen or shown by staff.
+import { CUSTOMER_PORTAL_ENABLED } from "@/lib/portal-rules";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
@@ -32,6 +33,7 @@ async function inviteLink(userId: string, createdById: string, email: string, na
 
 export async function givePortalAccessAction(clientId: string, _prev: LinkState, fd: FormData): Promise<LinkState> {
   const me = await requireSuperAdmin();
+  if (!CUSTOMER_PORTAL_ENABLED) return { error: "Customer logins are switched off -- customers send their requests by email." };
   const client = await prisma.client.findUniqueOrThrow({ where: { id: clientId }, select: { name: true, status: true } });
   if (client.status === "SUSPENDED") return { error: "This customer is suspended -- reactivate them first." };
   const name = String(fd.get("name") ?? "").trim().slice(0, 100);
@@ -51,6 +53,7 @@ export async function givePortalAccessAction(clientId: string, _prev: LinkState,
 
 export async function newPortalLinkAction(userId: string, _prev: LinkState): Promise<LinkState> {
   const me = await requireSuperAdmin();
+  if (!CUSTOMER_PORTAL_ENABLED) return { error: "Customer logins are switched off -- customers send their requests by email." };
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, include: { vendorClient: { select: { name: true } } } });
   if (user.role !== "CUSTOMER" || !user.vendorClient) return { error: "Not a customer portal account." };
   if (!user.active) return { error: "Turn the access back on first." };

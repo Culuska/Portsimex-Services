@@ -1,5 +1,6 @@
 "use server";
 
+import { CUSTOMER_PORTAL_ENABLED } from "@/lib/portal-rules";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
@@ -27,6 +28,7 @@ function assertScopeForRole(data: { role: string; ministryId?: string; vendorCli
   if ((data.role === "MINISTRY_OFFICER" || data.role === "MINISTRY_REGISTRAR") && !data.ministryId) {
     return "Select a ministry for this role";
   }
+  if (data.role === "CUSTOMER" && !CUSTOMER_PORTAL_ENABLED) return "Customer logins are switched off -- customers send their requests by email.";
   if ((data.role === "VENDOR" || data.role === "CUSTOMER") && !data.vendorClientId) {
     return data.role === "CUSTOMER" ? "Select the customer company for this portal login" : "Select a vendor company for this role";
   }

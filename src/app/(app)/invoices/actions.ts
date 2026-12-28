@@ -1,5 +1,7 @@
 "use server";
 
+import { unbilledServiceCharges } from "@/lib/handover";
+import { canInvoice, type FinanceStatus } from "@/lib/handover-rules";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -83,8 +85,15 @@ export async function createInvoiceAction(
   // Each line's job must belong to the invoiced client.
   const lineJobIds = [...new Set(parsed.data.items.map((i) => i.jobId).filter(Boolean))];
   if (lineJobIds.length > 0) {
-    const owned = await prisma.job.count({ where: { id: { in: lineJobIds }, clientId: parsed.data.clientId } });
-    if (owned !== lineJobIds.length) return { error: "A line is linked to a job for a different client." };
+    const jobs = await prisma.job.findMany({ where: { id: { in: lineJobIds } }, select: { id: true, jobNumber: true, clientId: true, status: true, financeStatus: true } });
+    if (jobs.length !== lineJobIds.length || jobs.some((j) => j.clientId !== parsed.data.clientId)) return { error: "A line is linked to a job for a different client." };
+    // A job is billed only after Operations handed it over and Finance accepted
+    // it -- and its accepted charges from the job's Billing box, never twice.
+    for (const j of jobs) {
+      if (j.status === "CLOSED" || j.status === "CANCELLED") return { error: `${j.jobNumber} is ${j.status.toLowerCase()} -- it can't be invoiced.` };
+      if (!canInvoice(j.financeStatus as FinanceStatus)) return { error: `${j.jobNumber} hasn't been accepted by Finance yet -- Operations sends it to Finance first, then invoice it from the job's Billing box.` };
+      if (await unbilledServiceCharges(j.id)) return { error: `${j.jobNumber}'s accepted charges aren't billed yet -- invoice them from the job's Billing box first; use this form only for extra lines.` };
+    }
   }
 
   const lineTotal = parsed.data.items.reduce((sum, i) => sum + i.quantity * i.unitPrice, 0);

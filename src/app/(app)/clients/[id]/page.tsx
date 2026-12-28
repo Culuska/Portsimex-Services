@@ -1,3 +1,4 @@
+import { CUSTOMER_PORTAL_ENABLED } from "@/lib/portal-rules";
 import { creditState } from "@/lib/finance-rules";
 import { jobScopeWhere, requirePermission } from "@/lib/session";
 import Link from "next/link";
@@ -228,7 +229,7 @@ export default async function ClientDetailPage({
         </Card>
       </div>
 
-      <PortalAccessCard clientId={client.id} canManage={isSuperAdmin(viewer.role)} />
+      {CUSTOMER_PORTAL_ENABLED && <PortalAccessCard clientId={client.id} canManage={isSuperAdmin(viewer.role)} />}
       <RatesCard clientId={client.id} userId={viewer.id} canAdd={hasPermission(viewer.grant, "clients.manage") || hasPermission(viewer.grant, "quotes.manage")} canApprove={hasPermission(viewer.grant, "requests.approve")} />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

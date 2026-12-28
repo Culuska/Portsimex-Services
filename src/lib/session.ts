@@ -1,3 +1,4 @@
+import { CUSTOMER_PORTAL_ENABLED } from "@/lib/portal-rules";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import type { Prisma } from "@/generated/prisma/client";
@@ -192,6 +193,7 @@ export async function requireVendor(vendorClientId?: string) {
  * Every portal query is filtered by this clientId -- nothing else.
  */
 export async function requireCustomer() {
+  if (!CUSTOMER_PORTAL_ENABLED) redirect("/login");
   const user = await requireRole("CUSTOMER");
   if (user.role !== "CUSTOMER" || !user.vendorClientId) redirect("/no-access");
   return { ...user, clientId: user.vendorClientId };

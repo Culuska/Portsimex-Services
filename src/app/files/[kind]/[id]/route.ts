@@ -1,3 +1,4 @@
+import { CUSTOMER_PORTAL_ENABLED } from "@/lib/portal-rules";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/session";
@@ -37,7 +38,7 @@ async function resolve(user: User, kind: string, id: string): Promise<{ url: str
       if (!d?.fileUrl) return null;
       // Customers (portal): only official output documents of their own jobs.
       if (user.role === "CUSTOMER") {
-        if (!user.vendorClientId || d.job.clientId !== user.vendorClientId || !d.isOutput || !d.received) return null;
+        if (!CUSTOMER_PORTAL_ENABLED || !user.vendorClientId || d.job.clientId !== user.vendorClientId || !d.isOutput || !d.received) return null;
         return { url: d.fileUrl, name: d.fileName ?? d.name, jobId: d.jobId };
       }
       if (!hasPermission(user.grant, "jobs.view") || !(await jobVisible(user, d.jobId))) return null;

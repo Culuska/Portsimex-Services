@@ -58,7 +58,7 @@ export async function HandoverCard({
         serviceRequest: {
           select: {
             _count: { select: { lines: true } },
-            quote: { select: { quoteNumber: true, status: true, items: { select: { description: true, quantity: true, unitPrice: true, variation: { select: { status: true } } } } } },
+            quote: { select: { quoteNumber: true, status: true, invoice: { select: { id: true } }, items: { select: { description: true, quantity: true, unitPrice: true, variation: { select: { status: true } } } } } },
           },
         },
       },
@@ -70,7 +70,7 @@ export async function HandoverCard({
   // billed again on every job, so those start from the agreed rates).
   const sr = jobRow.serviceRequest;
   const quoted =
-    !latest && sr?.quote?.status === "ACCEPTED" && sr._count.lines === 1
+    !latest && sr?.quote?.status === "ACCEPTED" && !sr.quote.invoice && sr._count.lines === 1
       ? sr.quote.items
           .filter((i) => !i.variation || i.variation.status === "APPROVED")
           .map((i) => ({ description: `${i.description} (quotation ${sr.quote!.quoteNumber})`, amount: Math.round(Number(i.quantity) * Number(i.unitPrice) * 100) / 100 }))

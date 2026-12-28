@@ -288,10 +288,13 @@ export async function convertQuoteToInvoiceAction(id: string) {
 
   const quote = await prisma.quote.findUniqueOrThrow({
     where: { id },
-    include: { items: { include: { variation: { select: { status: true } } } }, invoice: true },
+    include: { items: { include: { variation: { select: { status: true } } } }, invoice: true, serviceRequest: { select: { jobs: { where: { status: { not: "CANCELLED" } }, select: { id: true } } } } },
   });
 
   if (quote.status !== "ACCEPTED" || quote.invoice) return;
+  // Once work is opened from the quotation, it is billed through the job's
+  // handover -- invoicing the quotation too would bill the customer twice.
+  if ((quote.serviceRequest?.jobs.length ?? 0) > 0) return;
   const billable = quote.items.filter((i) => !i.variation || i.variation.status === "APPROVED");
 
   const invoiceNumber = await generateInvoiceNumber();

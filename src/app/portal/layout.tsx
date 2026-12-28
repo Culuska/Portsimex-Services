@@ -1,3 +1,4 @@
+import { CUSTOMER_PORTAL_ENABLED } from "@/lib/portal-rules";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/session";
@@ -7,6 +8,7 @@ import SignOutButton from "@/components/SignOutButton";
 // The customer portal: a separate, small site for a customer's own people.
 // Only CUSTOMER logins reach it (see proxy.ts); each page also checks.
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
+  if (!CUSTOMER_PORTAL_ENABLED) redirect("/login");
   const me = await getCurrentUser();
   if (!me) redirect("/login?ended=1");
   if (me.role !== "CUSTOMER" || !me.vendorClientId) redirect("/");

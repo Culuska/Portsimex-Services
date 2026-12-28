@@ -1,3 +1,4 @@
+import { CUSTOMER_PORTAL_ENABLED } from "@/lib/portal-rules";
 import bcrypt from "bcryptjs";
 import { CredentialsSignin } from "next-auth";
 import { prisma } from "@/lib/prisma";
@@ -70,6 +71,8 @@ export async function verifyLogin(input: { email: unknown; password: unknown; co
   const user = await prisma.user.findUnique({ where: { email } });
   const valid = await bcrypt.compare(input.password, user?.passwordHash ?? DUMMY_HASH);
   if (!user || !valid || !user.active) return fail(email, input.ip, "invalid");
+  // Customer logins are switched off (customers deal with Portsimex by email).
+  if (user.role === "CUSTOMER" && !CUSTOMER_PORTAL_ENABLED) return fail(email, input.ip, "invalid");
 
   if (user.mfaEnabledAt && user.mfaSecret) {
     if (!code) throw new LoginError("mfa_required");

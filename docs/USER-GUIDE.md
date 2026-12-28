@@ -33,11 +33,12 @@ arrow next to the logo.
 ## Operations Manager
 
 **New requests**
-- Requests from the customer portal, and work logged by staff, appear under
-  **Requests**. You get a notification for each portal request.
+- Customers send requests by email. Enter each one with **+ New work**;
+  requests logged by officers appear under **Customer requests** for you to
+  approve.
 - Open the request and click **Prepare quotation**. The quotation is tied to
-  that request. Send it ("Sent to the customer"). The customer accepts in the
-  portal, or you record their answer on the quotation.
+  that request. Send it ("Sent to the customer"). When the customer
+  accepts by email, record it on the quotation with a short note.
 - When the customer has accepted, click **Approve** on the request. A job
   opens for each service. A quoted request can't be approved before the
   customer accepts.
@@ -113,20 +114,17 @@ arrow next to the logo.
 
 ## Super Admin
 
-- Creates and removes users, sets access profiles, and gives customers portal
-  access (customer page → **Customer portal** → **+ Give someone portal
-  access**). The person gets a one-time link to set their own password; no
-  password is ever shown.
+- Creates and removes users and sets access profiles. New staff get a
+  one-time link to set their own password; no password is ever shown.
 - Settings: approval limits, services switched on or off, procedures and
   lists, government offices (Foreign Affairs first, line ministries,
   Ministry of Finance final).
 
-## Customer (portal)
+## Customers
 
-- **Overview:** jobs in progress, quotations waiting for your answer, amount
-  due.
-- **Requests:** send a new request.
-- **Quotations:** accept or decline.
-- **Jobs:** follow each job step by step and download finished documents.
-- **Invoices:** see each invoice and what you have paid.
-- You only ever see your own company's records.
+Customers don't log in to the app. They send their requests by email (or
+phone); the Operations Manager or an officer enters each one with
+**+ New work**, choosing the customer and the service. Quotations and invoices
+are sent to the customer by email; when the customer accepts a quotation by
+email, record it on the quotation ("The customer accepted", with a note such
+as "Accepted by email from …").
