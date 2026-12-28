@@ -106,6 +106,7 @@ arrow next to the logo.
 
 - **Accounting:** chart of accounts, journal entries, ledger, profit and loss,
   balance sheet, cash flow. Every entry must balance (debits = credits).
+- **Finance → Cash & bank** has three tabs: accounts and transfers, cheques, and bank reconciliation.
 - **Bank reconciliation:** paste the bank statement lines, then
   **Match the clear ones automatically**; match the rest by hand.
 - **Cheques:** prepare, have another person sign, then issue.

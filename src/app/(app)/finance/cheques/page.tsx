@@ -1,3 +1,4 @@
+import CashBankTabs from "../CashBankTabs";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/session";
@@ -50,6 +51,7 @@ export default async function ChequesPage({ searchParams }: { searchParams: Prom
 
   return (
     <div>
+      <CashBankTabs grant={me.grant} current="cheques" />
       <PageHeader title="Cheque register" description="Prepared by Finance, signed by someone who can authorize payments, issued, then cleared on the bank statement." />
       {canPrepare && (
         <Card className="mb-6">

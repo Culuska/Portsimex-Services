@@ -1,3 +1,4 @@
+import CashBankTabs from "../CashBankTabs";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/session";
@@ -13,13 +14,14 @@ const small = "text-xs font-medium text-brand-700 hover:underline dark:text-bran
 const money = (n: number) => `${n < 0 ? "−" : ""}${formatCurrency(Math.abs(n))}`;
 
 export default async function ReconcilePage({ searchParams }: { searchParams: Promise<{ account?: string }> }) {
-  await requirePermission("finance.banking");
+  const me = await requirePermission("finance.banking");
   const accounts = await prisma.moneyAccount.findMany({ where: { active: true, kind: { in: ["BANK", "MOBILE_MONEY"] } }, orderBy: [{ isDefault: "desc" }, { name: "asc" }] });
   const { account: accountParam } = await searchParams;
   const account = accounts.find((a) => a.id === accountParam) ?? accounts[0];
   if (!account) {
     return (
       <div>
+        <CashBankTabs grant={me.grant} current="reconcile" />
         <PageHeader title="Bank reconciliation" />
         <EmptyState message="Add a bank or mobile money account under Cash & bank first." />
       </div>
@@ -43,6 +45,7 @@ export default async function ReconcilePage({ searchParams }: { searchParams: Pr
 
   return (
     <div>
+      <CashBankTabs grant={me.grant} current="reconcile" />
       <PageHeader title="Bank reconciliation" description="Paste the bank's statement lines, then match each one to the movement recorded in the books." />
       <nav className="mb-4 flex flex-wrap gap-2" aria-label="Accounts">
         {accounts.map((a) => (

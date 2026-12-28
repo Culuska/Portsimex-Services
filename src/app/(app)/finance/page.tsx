@@ -1,3 +1,7 @@
+import { redirect } from "next/navigation";
+import { hasPermission } from "@/lib/permission-catalog";
+import { requireStaff } from "@/lib/session";
+import CashBankTabs, { cashBankTabs } from "./CashBankTabs";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { Card, PageHeader, StatCard } from "@/components/ui";
@@ -24,6 +28,13 @@ const REPORT_BLURBS: Record<keyof typeof REPORTS, string> = {
 };
 
 export default async function FinancePage() {
+  // Cash & bank in the menu: people who only handle cheques or the bank
+  // statement land on the tab they can open.
+  const me0 = await requireStaff();
+  if (!hasPermission(me0.grant, "finance.view")) {
+    const first = cashBankTabs(me0.grant)[0];
+    if (first) redirect(first.href);
+  }
   const viewer = await financeViewer("finance.view");
 
   const now = new Date();
@@ -48,9 +59,10 @@ export default async function FinancePage() {
 
   return (
     <div>
+      <CashBankTabs grant={viewer.me.grant} current="accounts" />
       <PageHeader
-        title="Finance"
-        description="Cash and bank, client advances, supplier bills and financial reports"
+        title="Cash & bank accounts"
+        description="Balances of every cash, bank and mobile money account, transfers between them, and the finance queues"
         action={
           <div className="flex flex-wrap gap-2">
             <Link href="/finance/advances" className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">
@@ -59,14 +71,6 @@ export default async function FinancePage() {
             <Link href="/finance/bills" className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">
               Supplier bills
             </Link>
-            <Link href="/finance/cheques" className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">
-              Cheques
-            </Link>
-            {viewer.can("finance.banking") && (
-              <Link href="/finance/reconcile" className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">
-                Bank reconciliation
-              </Link>
-            )}
             {viewer.can("finance.journal") && (
               <Link href="/finance/journal" className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">
                 Journal entries

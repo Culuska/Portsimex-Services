@@ -51,9 +51,8 @@ const GROUPS: { key: string; label: string; icon: string; links: NavLink[] }[] =
       { section: "Receivables", href: "/finance/advances", label: "Customer advances", anyOf: ["finance.view", "payments.record"] },
       { section: "Payables", href: "/expenses", label: "Expenses", anyOf: ["expenses.view"] },
       { section: "Payables", href: "/finance/bills", label: "Supplier bills", anyOf: ["finance.view", "bills.manage"] },
-      { section: "Payables", href: "/finance/cheques", label: "Cheques", anyOf: ["expenses.pay", "bills.pay", "payments.authorize", "finance.banking"] },
-      { section: "Cash & bank", href: "/finance", label: "Cash & bank accounts", anyOf: ["finance.view"] },
-      { section: "Cash & bank", href: "/finance/reconcile", label: "Bank reconciliation", anyOf: ["finance.banking"] },
+      // Accounts, Cheques and Bank reconciliation are tabs of this one page.
+      { section: "Banking", href: "/finance", label: "Cash & bank", anyOf: ["finance.view", "expenses.pay", "bills.pay", "payments.authorize", "finance.banking"] },
       { section: "Reports", href: "/reports", label: "Profit by job", anyOf: ["reports.operational"] },
       { section: "Reports", href: "/finance/reports/profit-loss", label: "Financial reports", anyOf: ["reports.financial"] },
       { section: "Reports", href: "/accounting", label: "Accounting", anyOf: ["reports.financial"] },
