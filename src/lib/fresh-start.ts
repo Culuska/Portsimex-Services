@@ -202,3 +202,75 @@ export async function executeFreshStart(tx: Prisma.TransactionClient, opts: { re
     for (const seq of NUMBER_SEQUENCES) await tx.$executeRawUnsafe(`ALTER SEQUENCE "${seq}" RESTART WITH 1`);
   }
 }
+
+// ---------------------------------------------------------------------------
+// Optional: also remove test customers, suppliers and vehicles. Runs after
+// the transactions are cleared (so nothing refers to them any more), in the
+// same transaction. Only what the owner names is removed.
+// ---------------------------------------------------------------------------
+
+export type MasterLists = {
+  customers: { id: string; code: string; name: string; portalUsers: number; agreedRates: number }[];
+  suppliers: { id: string; code: string; name: string }[];
+  vehicles: { id: string; code: string; name: string }[];
+};
+
+/** Read-only: the customers (by code), suppliers (S1, S2 ...) and vehicles (by plate) that can be named. */
+export async function masterLists(db: Db): Promise<MasterLists> {
+  const customers = await db.$queryRawUnsafe<{ id: string; code: string; name: string; portal: bigint; rates: bigint }[]>(
+    `SELECT c.id, c.mnemonic AS code, c.name,
+            (SELECT count(*) FROM users u WHERE u."vendorClientId" = c.id) AS portal,
+            (SELECT count(*) FROM client_rates r WHERE r."clientId" = c.id) AS rates
+       FROM clients c ORDER BY c.name, c.id`,
+  );
+  const vendors = await db.$queryRawUnsafe<{ id: string; name: string }[]>(`SELECT id, name FROM vendors ORDER BY name, id`);
+  const vehicles = await db.$queryRawUnsafe<{ id: string; plate: string; model: string | null }[]>(`SELECT id, plate, "makeModel" AS model FROM vehicles ORDER BY plate`);
+  return {
+    customers: customers.map((c) => ({ id: c.id, code: c.code, name: c.name, portalUsers: Number(c.portal), agreedRates: Number(c.rates) })),
+    suppliers: vendors.map((v, i) => ({ id: v.id, code: `S${i + 1}`, name: v.name })),
+    vehicles: vehicles.map((v) => ({ id: v.id, code: v.plate, name: v.model ?? "" })),
+  };
+}
+
+/** "all", "" (nothing) or a comma list of codes -> the matching rows; unknown codes are an error. */
+export function pickByCodes<T extends { code: string }>(rows: T[], spec: string | undefined, what: string): T[] | { error: string } {
+  const s = (spec ?? "").trim();
+  if (!s) return [];
+  if (s.toLowerCase() === "all") return rows;
+  const wanted = s.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
+  const unknown = wanted.filter((w) => !rows.some((r) => r.code.toUpperCase() === w));
+  if (unknown.length) return { error: `Unknown ${what}: ${unknown.join(", ")}. Use the codes shown in the report.` };
+  return rows.filter((r) => wanted.includes(r.code.toUpperCase()));
+}
+
+export type Removals = { customers: MasterLists["customers"]; suppliers: MasterLists["suppliers"]; vehicles: MasterLists["vehicles"] };
+
+/** Agreement documents of the customers being removed (deleted from storage afterwards). */
+export async function removalFiles(db: Db, r: Removals): Promise<string[]> {
+  if (!r.customers.length) return [];
+  const rows = await db.clientRate.findMany({ where: { clientId: { in: r.customers.map((c) => c.id) }, documentUrl: { not: null } }, select: { documentUrl: true } });
+  return rows.map((x) => x.documentUrl!).filter(Boolean);
+}
+
+/**
+ * Removes the named customers (with contacts, notes, agreed rates), their
+ * portal logins, and the named suppliers and vehicles. Portal logins are
+ * switched off and their email freed rather than deleted, because the
+ * security history refers to them.
+ */
+export async function executeRemovals(tx: Prisma.TransactionClient, r: Removals) {
+  const clientIds = r.customers.map((c) => c.id);
+  if (clientIds.length) {
+    const portal = await tx.user.findMany({ where: { vendorClientId: { in: clientIds } }, select: { id: true } });
+    for (const u of portal) {
+      await tx.user.update({ where: { id: u.id }, data: { active: false, vendorClientId: null, email: `removed-${u.id}@portsimex.invalid` } });
+    }
+    await tx.authToken.deleteMany({ where: { userId: { in: portal.map((u) => u.id) } } });
+    await tx.clientRate.deleteMany({ where: { clientId: { in: clientIds } } });
+    // Contacts, notes, follow-ups and service markups go with the customer (cascade).
+    await tx.client.deleteMany({ where: { id: { in: clientIds } } });
+  }
+  if (r.vehicles.length) await tx.vehicle.deleteMany({ where: { id: { in: r.vehicles.map((v) => v.id) } } });
+  // Charges and vehicles that named a removed supplier keep going, without one.
+  if (r.suppliers.length) await tx.vendor.deleteMany({ where: { id: { in: r.suppliers.map((v) => v.id) } } });
+}

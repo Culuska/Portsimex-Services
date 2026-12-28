@@ -8,6 +8,12 @@
 // made by scripts/backup-db.ts passed its check:
 //   npx tsx scripts/fresh-start.ts --execute --backup=backups/<file>.json.gz --continue-numbering
 //   (or --restart-numbering, only if every old record was test data)
+//
+// Optional, to also remove test master data (codes from the report):
+//   --remove-customers=all | ACU,HOR      customer codes
+//   --remove-suppliers=all | S1,S3        supplier numbers
+//   --remove-vehicles=all  | SO-1001      plates
+// Add them to the report run first to see exactly what would go.
 // It asks you to type START FRESH. Everything happens in one transaction:
 // if anything fails, nothing is deleted. Files attached to the cleared
 // records are deleted from private storage afterwards.
@@ -21,7 +27,7 @@ import { createInterface } from "node:readline/promises";
 import { del } from "@vercel/blob";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { executeFreshStart, filesToDelete, freshStartReport, type FreshStartReport } from "../src/lib/fresh-start";
+import { executeFreshStart, executeRemovals, filesToDelete, freshStartReport, masterLists, pickByCodes, removalFiles, type FreshStartReport, type MasterLists, type Removals } from "../src/lib/fresh-start";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -77,9 +83,36 @@ async function verifyBackup(file: string) {
   return { file, sha: actual, createdAt: backup.createdAt };
 }
 
+function pickRemovals(m: MasterLists): Removals {
+  const out: Partial<Removals> = {};
+  for (const [key, list, label] of [["customers", m.customers, "customer code"], ["suppliers", m.suppliers, "supplier number"], ["vehicles", m.vehicles, "vehicle plate"]] as const) {
+    const picked = pickByCodes<{ code: string }>(list, value(`remove-${key}`), label);
+    if ("error" in picked) throw new Error(picked.error);
+    (out as Record<string, unknown>)[key] = picked;
+  }
+  return out as Removals;
+}
+
+function printMaster(m: MasterLists, r: Removals) {
+  const mark = (on: boolean) => (on ? "REMOVE" : "keep  ");
+  const has = (list: { id: string }[], id: string) => list.some((x) => x.id === id);
+  console.log("MASTER DATA (kept unless named with --remove-customers / --remove-suppliers / --remove-vehicles)");
+  console.log("  Customers (code):");
+  for (const c of m.customers) console.log(`    ${mark(has(r.customers, c.id))}  ${c.code.padEnd(8)} ${c.name}${c.portalUsers ? `  (${c.portalUsers} portal login${c.portalUsers === 1 ? "" : "s"})` : ""}${c.agreedRates ? `  (${c.agreedRates} agreed rate${c.agreedRates === 1 ? "" : "s"})` : ""}`);
+  console.log("  Suppliers (number):");
+  for (const v of m.suppliers) console.log(`    ${mark(has(r.suppliers, v.id))}  ${v.code.padEnd(8)} ${v.name}`);
+  console.log("  Vehicles (plate):");
+  for (const v of m.vehicles) console.log(`    ${mark(has(r.vehicles, v.id))}  ${v.code.padEnd(12)} ${v.name}`);
+  const n = r.customers.length + r.suppliers.length + r.vehicles.length;
+  console.log(n ? `  -> also removing ${r.customers.length} customer(s) with their contacts, notes, agreed rates and portal logins, ${r.suppliers.length} supplier(s), ${r.vehicles.length} vehicle(s)\n` : "  -> no master data removed\n");
+}
+
 async function main() {
   const report = await freshStartReport(prisma);
   print(report);
+  const master = await masterLists(prisma);
+  const removals = pickRemovals(master);
+  printMaster(master, removals);
   if (!flag("execute")) {
     console.log("REPORT ONLY -- nothing was changed. Send this report to approve the plan.");
     return;
@@ -100,7 +133,7 @@ async function main() {
     return;
   }
 
-  const files = await filesToDelete(prisma);
+  const files = [...(await filesToDelete(prisma)), ...(await removalFiles(prisma, removals))];
   mkdirSync("backups", { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   writeFileSync(`backups/fresh-start-files-${stamp}.txt`, files.join("\n") + "\n");
@@ -109,6 +142,7 @@ async function main() {
   await prisma.$transaction(
     async (tx) => {
       await executeFreshStart(tx, { restartNumbering: restart });
+      await executeRemovals(tx, removals);
       await tx.auditLog.create({
         data: {
           action: "FRESH_START",
@@ -116,8 +150,8 @@ async function main() {
           entityType: "AppSettings",
           entityId: "default",
           actorName: "Fresh-start script",
-          message: `Fresh start before launch: ${cleared} transaction rows and ${report.audit.remove} history entries cleared; numbering ${restart ? "restarted at 1" : "continues"}. Backup ${backup.file.split("/").pop()} (SHA-256 ${backup.sha}).`,
-          after: { cleared: Object.fromEntries(report.clear.map((t) => [t.table, t.count])), auditRemoved: report.audit.remove, backup: backup.file, sha256: backup.sha },
+          message: `Fresh start: ${cleared} transaction rows and ${report.audit.remove} history entries cleared; numbering ${restart ? "restarted at 1" : "continues"}${removals.customers.length + removals.suppliers.length + removals.vehicles.length ? `; removed customers ${removals.customers.map((c) => c.code).join(", ") || "none"}, suppliers ${removals.suppliers.map((s) => s.name).join(", ") || "none"}, vehicles ${removals.vehicles.map((v) => v.code).join(", ") || "none"}` : ""}. Backup ${backup.file.split("/").pop()} (SHA-256 ${backup.sha}).`,
+          after: { removed: { customers: removals.customers.map((c) => `${c.code} ${c.name}`), suppliers: removals.suppliers.map((s) => s.name), vehicles: removals.vehicles.map((v) => v.code) }, cleared: Object.fromEntries(report.clear.map((t) => [t.table, t.count])), auditRemoved: report.audit.remove, backup: backup.file, sha256: backup.sha },
         },
       });
     },
@@ -144,10 +178,10 @@ async function main() {
 
   const after = await freshStartReport(prisma);
   const left = after.clear.filter((t) => t.count > 0);
-  console.log(left.length ? `CHECK FAILED: rows remain in ${left.map((t) => t.table).join(", ")}` : "Check: every transaction table is empty; kept tables unchanged.");
+  console.log(left.length ? `CHECK FAILED: rows remain in ${left.map((t) => t.table).join(", ")}` : "Check: every transaction table is empty. Kept tables that changed:");
   for (const k of after.keep) {
     const was = report.keep.find((x) => x.table === k.table)?.count;
-    if (was !== k.count) console.log(`  NOTE ${k.table}: ${was} -> ${k.count}`);
+    if (was !== k.count) console.log(`  ${k.table}: ${was} -> ${k.count}${["clients", "client_contacts", "client_rates", "vendors", "vehicles", "auth_tokens", "client_notes", "client_follow_ups", "client_service_rates"].includes(k.table) ? " (removed as asked)" : "  <-- NOTE: not expected"}`);
   }
 }
 
