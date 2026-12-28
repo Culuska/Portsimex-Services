@@ -53,7 +53,7 @@ import {
   cancelJobAction,
   completeStageAction,
   invoiceJobAction,
-  moveJobAction,
+  moveJobAction, setJobArchivedAction,
   receiveDocumentAction,
   setTaskStatusAction,
   addStageNoteAction,
@@ -220,6 +220,12 @@ export default async function JobPage({ params, searchParams }: { params: Promis
         </p>
       )}
 
+      {job.archivedAt && (
+        <p className="mb-4 rounded-md bg-zinc-100 px-4 py-3 text-sm text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+          Archived {formatDate(job.archivedAt)}. It is only listed under Jobs → Archived.
+        </p>
+      )}
+
       {/* Where the job is in the journey, what to do next, and the status actions */}
       <JourneyPanel journey={journey}>
         {job.status === "OPEN" && <SimpleActionButton action={moveJobAction.bind(null, job.id, "START")} label="Start work" className={btnPrimary} />}
@@ -234,6 +240,14 @@ export default async function JobPage({ params, searchParams }: { params: Promis
         )}
         {job.status === "COMPLETED" && isManager && canReopen(financeStatus) && (
           <SimpleActionButton action={moveJobAction.bind(null, job.id, "REOPEN")} label="Reopen" className={btn} />
+        )}
+        {isManager && (job.status === "CLOSED" || job.status === "CANCELLED") && (
+          <SimpleActionButton
+            action={setJobArchivedAction.bind(null, job.id, !job.archivedAt)}
+            label={job.archivedAt ? "Restore from archive" : "Archive"}
+            className={btn}
+            confirmMessage={job.archivedAt ? undefined : "Archive this job? It moves to the Archived tab. Nothing is deleted."}
+          />
         )}
         {isManager && (active || job.status === "OPEN") && (
           <details className="relative">

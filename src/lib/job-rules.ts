@@ -38,6 +38,29 @@ function label(status: string) {
   return status.replace(/_/g, " ").toLowerCase();
 }
 
+/** Why a job can't be archived yet (empty = it can): it must be finished, with no money still open. */
+export function archiveBlockers(input: {
+  status: JobStatus;
+  financiallyClosed: boolean;
+  openMoneyRequests: number;
+  unpaidCosts: number;
+  unbilledBillableCosts: number;
+  draftInvoiceLines: number;
+  outstanding: number;
+  unusedAdvances: number;
+}): string[] {
+  if (input.status !== "CLOSED" && input.status !== "CANCELLED") return ["Only closed or cancelled jobs can be archived."];
+  const blockers: string[] = [];
+  if (input.status === "CLOSED" && !input.financiallyClosed) blockers.push("Finance has not closed this job.");
+  if (input.openMoneyRequests > 0) blockers.push("Money requests on this job are still open.");
+  if (input.unpaidCosts > 0) blockers.push("Some costs on this job are not yet paid.");
+  if (input.unbilledBillableCosts > 0.005) blockers.push("There are billable costs not yet invoiced.");
+  if (input.draftInvoiceLines > 0) blockers.push("Some invoice lines are still on a draft invoice.");
+  if (input.outstanding > 0.005) blockers.push("The client has not fully paid this job's invoices.");
+  if (input.unusedAdvances > 0) blockers.push("A client advance for this job has not been applied or refunded.");
+  return blockers;
+}
+
 /** Required supporting documents still missing (output documents excluded -- they arrive at the end). */
 export function missingRequiredDocuments(docs: DocLike[]): DocLike[] {
   return docs.filter((d) => d.required && !d.isOutput && !d.received && !d.waived);
