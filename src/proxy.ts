@@ -19,7 +19,8 @@ const ROLE_HOME: Record<string, string> = {
 // /files checks access to each file itself (vendors and ministry officers open their own documents).
 const ALWAYS_ALLOWED_PREFIXES = ["/files/", "/notifications", "/login", "/account", "/change-password", "/no-access", "/verify-email"];
 // Reachable without signing in (password reset and email verification links).
-const PUBLIC_PREFIXES = ["/forgot-password", "/reset-password", "/verify-email"];
+// The scheduler route checks its own secret (see api/cron).
+const PUBLIC_PREFIXES = ["/forgot-password", "/reset-password", "/verify-email", "/api/cron/"];
 
 export default auth((req) => {
   const isLoggedIn = !!req.auth;

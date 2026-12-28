@@ -2,7 +2,12 @@ import Link from "next/link";
 import { requirePermission } from "@/lib/session";
 import { isSuperAdmin } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { emailConfigured } from "@/lib/email";
+import { appBaseUrl, emailConfigured } from "@/lib/email";
+import { prisma } from "@/lib/prisma";
+import { formatDate } from "@/lib/format";
+import { digestFacts } from "@/lib/weekly-digest";
+import { digestSubject, digestText } from "@/lib/weekly-digest-rules";
+import DigestTestButton from "./DigestTestButton";
 import { Card, PageHeader } from "@/components/ui";
 import ActionForm from "@/components/ActionForm";
 import { fieldClass } from "@/components/field-class";
@@ -12,6 +17,12 @@ import { saveSettingsAction } from "./actions";
 export default async function SettingsPage() {
   const me = await requirePermission("settings.manage");
   const s = await getSettings();
+  const [lastDigest, facts, base] = await Promise.all([
+    prisma.auditLog.findFirst({ where: { action: "WEEKLY_DIGEST_SENT" }, orderBy: { createdAt: "desc" } }),
+    digestFacts(me),
+    appBaseUrl(),
+  ]);
+  const preview = { subject: digestSubject(facts), text: digestText(facts, base) };
   return (
     <div>
       <PageHeader title="Settings" description="Approval limits and security" />
@@ -83,6 +94,23 @@ export default async function SettingsPage() {
           )}
         </Card>
       </div>
+
+      <Card className="mt-6">
+        <h2 className="mb-1 font-semibold">Weekly job email</h2>
+        <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
+          Every Saturday at 7:00 each manager and officer is emailed how their jobs are going: in progress, overdue, due this week, waiting for Finance and what is waiting for them (managers also get the team picture). People with nothing waiting get no email.
+        </p>
+        <p className="mb-3 text-sm">
+          {emailConfigured() ? <span className="text-emerald-700 dark:text-emerald-400">✓ Email is set up.</span> : <span className="text-amber-700 dark:text-amber-400">Email isn&apos;t set up yet -- add RESEND_API_KEY and EMAIL_FROM in Vercel to start sending.</span>}
+          {lastDigest ? <span className="text-zinc-500"> Last sent {formatDate(lastDigest.createdAt)}: {lastDigest.message}</span> : null}
+        </p>
+        <details className="mb-3">
+          <summary className="cursor-pointer text-sm font-medium text-brand-700 dark:text-brand-300">Preview your email this week</summary>
+          <p className="mt-2 text-xs text-zinc-500">Subject: {preview.subject}</p>
+          <pre className="mt-1 max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-zinc-50 p-3 text-xs text-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">{preview.text}</pre>
+        </details>
+        <DigestTestButton disabled={!emailConfigured()} />
+      </Card>
 
       {isSuperAdmin(me.role) && (
         <Card className="mt-6">
