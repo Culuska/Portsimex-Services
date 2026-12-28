@@ -15,7 +15,7 @@ export default async function VendorsPage() {
       <PageHeader
         title="Suppliers"
         description="Subcontractors and suppliers you pay for services"
-        action={<ButtonLink href="/vendors/new">New vendor</ButtonLink>}
+        action={<ButtonLink href="/vendors/new">New supplier</ButtonLink>}
       />
       {vendors.length === 0 ? (
         <EmptyState message="No vendors yet. Add your first vendor to get started." />

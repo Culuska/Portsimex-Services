@@ -7,7 +7,7 @@ export default async function NewVendorPage() {
   await requirePermission("vendors.manage");
   return (
     <div>
-      <PageHeader title="New vendor" />
+      <PageHeader title="New supplier" />
       <VendorForm action={createVendorAction} submitLabel="Create vendor" />
     </div>
   );
