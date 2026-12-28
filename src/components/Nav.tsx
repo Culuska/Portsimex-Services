@@ -59,15 +59,8 @@ const GROUPS: { key: string; label: string; icon: string; links: NavLink[] }[] =
       { section: "Reports", href: "/accounting", label: "Accounting", anyOf: ["reports.financial"] },
     ],
   },
-  {
-    key: "suppliers",
-    icon: "suppliers",
-    label: "Suppliers",
-    links: [
-      { href: "/vendors", label: "Suppliers", anyOf: ["vendors.manage"] },
-      { href: "/purchase-requests", label: "Purchase requests", anyOf: ["purchases.manage", "purchases.approve"] },
-    ],
-  },
+  // No Suppliers menu: the supplier list lives under Settings; purchase
+  // requests aren't used (their pages still open from old links).
   {
     key: "admin",
     icon: "settings",
@@ -77,6 +70,8 @@ const GROUPS: { key: string; label: string; icon: string; links: NavLink[] }[] =
       { href: "/settings", label: "Company settings", anyOf: ["settings.manage"] },
       { href: "/services", label: "Services & procedures", anyOf: ["catalog.manage"] },
       { href: "/charges", label: "Charges & prices", anyOf: ["catalog.manage"] },
+      // Kept for expenses, supplier bills and port handling (ARIMAS, ALPERAK).
+      { href: "/vendors", label: "Suppliers list", anyOf: ["catalog.manage"] },
       { href: "/settings/lists", label: "Dropdown lists", anyOf: ["catalog.manage"] },
       { href: "/agencies", label: "Government offices", anyOf: ["agencies.manage"] },
       { href: "/audit", label: "History log", anyOf: ["audit.view"] },
