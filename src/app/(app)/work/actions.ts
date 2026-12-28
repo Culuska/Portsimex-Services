@@ -14,7 +14,7 @@ import { requirePermission } from "@/lib/session";
 import { hasPermission } from "@/lib/permission-catalog";
 import { audit } from "@/lib/audit";
 import { nextServiceRequestNumber } from "@/lib/numbering";
-import { customerBlock, openJobsForRequest } from "@/lib/requests";
+import { customerBlock, notifyRequestWaiting, openJobsForRequest } from "@/lib/requests";
 import { applyFreightRoute } from "@/lib/workflow";
 import { FREIGHT_MODE_LABELS, freightKindOf, type FreightMode } from "@/lib/freight-procedures";
 import { canHaveLinkedExemption, isExemptionService } from "@/lib/exemption-procedure";
@@ -112,6 +112,7 @@ export async function createWorkAction(_prev: State, formData: FormData): Promis
       message: `New work for ${client.name}: ${service.name}${exemption ? " + duty exemption" : ""}${mode ? ` (${FREIGHT_MODE_LABELS[mode]})` : ""}${approveNow ? " -- job opened" : " -- waiting for a manager"}.`,
     });
     if (!approveNow) {
+      await notifyRequestWaiting(tx, user, requestNumber, `${client.name}: ${service.name}`);
       // Kept on the request until a manager approves and the job opens.
       if (order) {
         const line = await tx.serviceRequestLine.findFirstOrThrow({ where: { serviceRequestId: sr.id, serviceId: service.id } });

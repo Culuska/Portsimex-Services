@@ -36,6 +36,7 @@ export default function QuoteForm({
   purchaseRequests,
   defaultShipmentId,
   defaultClientId,
+  defaultType,
   serviceRequest,
 }: {
   clients: {
@@ -55,6 +56,7 @@ export default function QuoteForm({
   }[];
   defaultShipmentId?: string;
   defaultClientId?: string;
+  defaultType?: (typeof TYPES)[number]["value"];
   // The customer request this quotation answers, when started from one.
   serviceRequest?: { id: string; requestNumber: string } | null;
 }) {
@@ -192,7 +194,7 @@ export default function QuoteForm({
             id="type"
             name="type"
             required
-            defaultValue="IMPORT"
+            defaultValue={defaultType ?? "IMPORT"}
             className="rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500"
           >
             {TYPES.map((t) => (

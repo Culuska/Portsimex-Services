@@ -121,6 +121,10 @@ export async function moveJobAction(jobId: string, move: Move): Promise<State> {
         ...(move === "CLOSE" ? { financeStatus: "FINANCIALLY_CLOSED" as const } : {}),
       },
     });
+    // The checklist tasks are part of the work: completing the job closes the
+    // ones still open, so they don't linger on the officer's list.
+    const closedTasks =
+      move === "COMPLETE" ? (await tx.jobTask.updateMany({ where: { jobId, status: { in: ["TODO", "IN_PROGRESS"] } }, data: { status: "DONE", completedAt: now } })).count : 0;
     await audit(tx, user, {
       action: `JOB_${move}`,
       module: "Jobs",
@@ -128,7 +132,7 @@ export async function moveJobAction(jobId: string, move: Move): Promise<State> {
       entityId: jobId,
       reference: job.jobNumber,
       jobId,
-      message: `${job.jobNumber} moved from ${job.status} to ${to}.`,
+      message: `${job.jobNumber} moved from ${job.status} to ${to}.${closedTasks ? ` ${closedTasks} open checklist task${closedTasks === 1 ? "" : "s"} closed with the job.` : ""}`,
     });
     await syncServiceRequestStatus(tx, job.serviceRequestId);
     if (move === "COMPLETE") {

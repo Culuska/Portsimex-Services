@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { canHaveLinkedExemption, isExemptionService, linkedExemptionNumber } from "@/lib/exemption-procedure";
 import { createJob, syncServiceRequestStatus } from "@/lib/jobs";
 import { applyOrderToNewJob, readRequestOrder } from "@/lib/service-forms/server";
+import { notify, usersWithPermission } from "@/lib/handover";
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
@@ -49,7 +50,24 @@ export async function openJobsForRequest(tx: Tx, user: { id: string; name?: stri
     if (canHaveLinkedExemption(line.service.category)) operations.push(job);
   }
   await syncServiceRequestStatus(tx, sr.id);
+  // Tell the people waiting on it: the officer who will do the work, and
+  // whoever sent the request for approval (unless they opened it themselves).
+  if (created.length > 0) {
+    const numbers = created.map((j) => j.jobNumber).join(", ");
+    if (sr.assignedToId && sr.assignedToId !== user.id) {
+      await notify(tx, [sr.assignedToId], created[0].id, `${sr.requestNumber} is approved -- ${numbers} is open and you are responsible.`);
+    }
+    if (sr.createdById && sr.createdById !== user.id && sr.createdById !== sr.assignedToId) {
+      await notify(tx, [sr.createdById], created[0].id, `${sr.requestNumber}, which you sent, is approved -- ${numbers} is open.`);
+    }
+  }
   return created;
+}
+
+/** A request waits for a manager: tell everyone who can approve it. */
+export async function notifyRequestWaiting(tx: Tx, user: { id: string; name?: string | null }, requestNumber: string, what: string) {
+  const approvers = (await usersWithPermission("requests.approve", tx)).filter((id) => id !== user.id);
+  await notify(tx, approvers, null, `${user.name ?? "A staff member"} sent ${requestNumber} (${what}) -- review and approve it.`);
 }
 
 

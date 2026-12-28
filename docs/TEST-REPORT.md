@@ -81,3 +81,48 @@ safeguards, run again on the test copy:
 - **Dashboards:** every card matches its list; 113 dashboard links open.
 - **Code:** type check clean, no lint errors, 269 automated tests pass,
   production build succeeds, and the server logged no errors during the run.
+
+## One job, start to end, checking each hand-over (28 December 2026)
+
+One Inland Transport job (JOB-TRP-2026-0003, Acuity, 40ft to Afgoye) was
+taken through every step on the test copy, each step done by the person
+whose job it is. At every hand-over the next person was checked: did they
+get a notification, and does the job show in their **My work**?
+
+| Step | Done by | Next person told | In their My work |
+| --- | --- | --- | --- |
+| Emailed request entered with + New work | Logistics officer | Operations Manager | Review the customer's request |
+| Quotation sent, email acceptance recorded, approved | Operations Manager | Officer | Start work |
+| Money request 120 (fuel) | Officer | Operations Manager | Approve a money request |
+| Approved | Operations Manager | Finance | Pay a money request |
+| Paid | Finance | Officer | Confirm you received the money |
+| Receipts sent, verified | Officer, Manager | Manager | Verify the receipts |
+| Truck and driver, documents, 4 steps, completed | Officer | Operations Manager | Review the completed job and send it to Finance |
+| Sent to Finance (charge 800 from the quotation) | Operations Manager | Finance | Check the job Operations sent |
+| Accepted | Finance | Operations | Invoice the client |
+| Invoice 920 (over the 500 limit), approval asked | Finance | Super Admin | Approve an invoice before it is issued |
+| Approved, issued | Super Admin, Finance | Finance | Collect payment |
+| Paid | Finance | -- | Close the job |
+| Closed; books balance | Finance | -- | -- |
+
+**Gaps found and fixed:**
+
+1. A request sent for approval told nobody. Managers now get a notification.
+2. The officer wasn't told when their request was approved and the job
+   opened. They now are (and so is whoever sent the request).
+3. An invoice waiting for approval didn't appear in the approver's My work,
+   and Finance's My work said "Issue the draft invoice" while it couldn't be
+   issued yet. The approver now sees "Approve an invoice before it is
+   issued"; Finance sees "Invoice waiting for approval".
+4. After issuing, Finance's My work showed nothing. It now shows "Collect
+   payment (amount due)".
+5. After payment, it showed nothing. It now shows "Close the job".
+6. Checklist tasks (such as "Assign trucks and drivers") stayed open after
+   the job was completed. Completing the job now closes them, and History
+   says how many.
+7. A quotation made from a transport request was labelled "Import". The job
+   type now follows the request's service (transport and other work:
+   Domestic).
+
+Second run with a new job: all 45 checks pass. 269 automated tests pass,
+the production build succeeds, and the server logged no errors.

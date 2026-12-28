@@ -8,7 +8,7 @@ import { requirePermission } from "@/lib/session";
 import { hasPermission } from "@/lib/permission-catalog";
 import { audit } from "@/lib/audit";
 import { nextServiceRequestNumber } from "@/lib/numbering";
-import { customerBlock, openJobsForRequest } from "@/lib/requests";
+import { customerBlock, notifyRequestWaiting, openJobsForRequest } from "@/lib/requests";
 import { canMoveRequest, MANAGER_ONLY, type RequestStatus } from "@/lib/request-rules";
 
 type State = { error: string | null };
@@ -103,6 +103,7 @@ export async function createServiceRequestAction(_prev: State, formData: FormDat
       message: `Created ${requestNumber} for ${created.client.name}: ${services.map((s) => s.name).join(", ")}${approveNow ? " (approved, jobs opened)" : ""}.`,
     });
     if (approveNow) await openJobsForRequest(tx, user, created.id);
+    else if (initialStatus === "SUBMITTED") await notifyRequestWaiting(tx, user, requestNumber, `${created.client.name}: ${services.map((s) => s.name).join(", ")}`);
     return created;
   });
 
@@ -136,6 +137,7 @@ export async function moveServiceRequestAction(id: string, to: RequestStatus): P
       message: `${sr.requestNumber} moved from ${sr.status} to ${to}.`,
     });
     if (to === "APPROVED") await openJobsForRequest(tx, user, id);
+    if (to === "SUBMITTED" && sr.status === "DRAFT") await notifyRequestWaiting(tx, user, sr.requestNumber, "a draft request");
   });
 
   revalidatePath(`/service-requests/${id}`);

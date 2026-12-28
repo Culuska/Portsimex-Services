@@ -6,6 +6,7 @@ import { jobScopeWhere, type CurrentUser } from "@/lib/session";
 import { hasPermission, type Permission } from "@/lib/permission-catalog";
 import { jobJourneySelect, journeyFactsOf } from "@/lib/jobs";
 import { jobNextAction, jobStep } from "@/lib/journey";
+import { invoiceGrandTotal } from "@/lib/invoices";
 import type { Prisma } from "@/generated/prisma/client";
 
 export type WorkState = "overdue" | "today" | "upcoming" | "none" | "done";
@@ -39,7 +40,7 @@ export async function myWork(me: CurrentUser): Promise<WorkItem[]> {
   const today = new Date(new Date().setHours(0, 0, 0, 0));
   const jobSelect = { ...jobJourneySelect, jobNumber: true, dueDate: true, priority: true, completedAt: true, client: { select: { name: true } }, responsible: { select: { name: true } } } as const;
 
-  const [mine, tasks, toReview, financeInbox, accepted, requests, expenses] = await Promise.all([
+  const [mine, tasks, toReview, financeInbox, accepted, requests, expenses, awaitingApproval] = await Promise.all([
     prisma.job.findMany({
       where: { ...scope, responsibleId: me.id, archivedAt: null, OR: [{ status: { in: ["OPEN", "IN_PROGRESS", "WAITING"] } }, { status: "COMPLETED", financeStatus: { in: ["NOT_SUBMITTED", "RETURNED"] } }] },
       select: jobSelect,
@@ -59,16 +60,27 @@ export async function myWork(me: CurrentUser): Promise<WorkItem[]> {
     can("invoices.manage")
       ? prisma.job.findMany({ where: { ...scope, financeStatus: { in: ["PENDING_REVIEW", "UNDER_REVIEW", "AMENDMENT_REQUESTED"] } }, select: jobSelect, orderBy: { updatedAt: "asc" }, take: 30 })
       : Promise.resolve([]),
-    can("invoices.manage") ? prisma.job.findMany({ where: { ...scope, status: "COMPLETED", financeStatus: "ACCEPTED" }, select: jobSelect, orderBy: { completedAt: "asc" }, take: 30 }) : Promise.resolve([]),
+    // Accepted jobs still to invoice, collect or close.
+    can("invoices.manage") ? prisma.job.findMany({ where: { ...scope, status: "COMPLETED", financeStatus: "ACCEPTED" }, select: jobSelect, orderBy: { completedAt: "asc" }, take: 80 }) : Promise.resolve([]),
     can("requests.approve")
       ? prisma.serviceRequest.findMany({ where: { status: { in: ["SUBMITTED", "REVIEWED", "QUOTED"] } }, select: { id: true, requestNumber: true, priority: true, requiredBy: true, status: true, client: { select: { name: true } } }, orderBy: { createdAt: "asc" }, take: 30 })
       : Promise.resolve([]),
     can("expenses.approve")
       ? prisma.expense.findMany({ where: { status: "PENDING_APPROVAL", OR: [{ createdById: null }, { createdById: { not: me.id } }] }, select: { id: true, description: true, expenseNumber: true, job: { select: { jobNumber: true, client: { select: { name: true } } } } }, orderBy: { createdAt: "asc" }, take: 20 })
       : Promise.resolve([]),
+    // Big invoices waiting for a second person's approval.
+    can("invoices.manage") || can("payments.authorize")
+      ? prisma.invoice.findMany({
+          where: { status: "DRAFT", approvalRequestedAt: { not: null }, approvedAt: null },
+          select: { id: true, invoiceNumber: true, approvalRequestedById: true, discountAmount: true, taxRate: true, client: { select: { name: true } }, approvalRequestedBy: { select: { name: true } }, items: { select: { quantity: true, unitPrice: true, sourceExpenseId: true, jobId: true } } },
+          orderBy: { approvalRequestedAt: "asc" },
+          take: 30,
+        })
+      : Promise.resolve([]),
   ]);
 
   const items: WorkItem[] = [];
+  const waitingJobs = new Set(awaitingApproval.flatMap((i) => i.items.map((it) => it.jobId).filter((id): id is string => !!id)));
   const jobItem = (j: (typeof mine)[number], what: string, href: string, note?: string): WorkItem => {
     const due = j.status === "COMPLETED" ? null : j.dueDate;
     const state = j.financeStatus === "RETURNED" ? "overdue" : stateOf(due, today);
@@ -91,8 +103,21 @@ export async function myWork(me: CurrentUser): Promise<WorkItem[]> {
   for (const j of financeInbox) items.push({ ...jobItem(j, j.financeStatus === "AMENDMENT_REQUESTED" ? "Decide on a charge change" : "Check the job Operations sent", `/jobs/${j.id}#handover`), state: "today", rank: 2 });
   for (const j of accepted) {
     const f = journeyFactsOf(j);
-    if (jobStep(f) !== "billing") continue;
-    items.push({ ...jobItem(j, jobNextAction(f)?.label ?? "Invoice the customer", `/jobs/${j.id}#billing`), rank: 4 });
+    const step = jobStep(f);
+    const next = jobNextAction(f);
+    if (!next || next.who !== "Finance") continue;
+    if (step === "billing" && waitingJobs.has(j.id) && next.label.startsWith("Issue the draft")) {
+      items.push({ ...jobItem(j, "Invoice waiting for approval -- issue it once approved", `/jobs/${j.id}#billing`), state: "none", rank: 7 });
+      continue;
+    }
+    const rank = step === "billing" ? 4 : step === "payment" ? 5 : 3; // closing is one click
+    items.push({ ...jobItem(j, next.label, `/jobs/${j.id}${step === "closed" ? "#workflow" : "#billing"}`), state: step === "payment" ? "none" : "today", rank });
+  }
+  if (can("payments.authorize")) {
+    for (const inv of awaitingApproval) {
+      if (inv.approvalRequestedById === me.id && !me.grant.superAdmin) continue; // never one's own
+      items.push({ key: `inv-${inv.id}`, href: `/invoices/${inv.id}`, what: "Approve an invoice before it is issued", ref: inv.invoiceNumber, customer: inv.client.name, person: inv.approvalRequestedBy?.name ?? null, due: null, state: "today", priority: "NORMAL", note: `$${invoiceGrandTotal(inv).toFixed(2)}`, rank: 2 });
+    }
   }
   for (const t of tasks) {
     const state = stateOf(t.dueDate, today);

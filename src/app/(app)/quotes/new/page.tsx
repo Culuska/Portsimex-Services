@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/ui";
 import QuoteForm from "../QuoteForm";
 import { isRateActive } from "@/lib/agreement-rules";
+import { freightKindOf } from "@/lib/freight-procedures";
 
 export default async function NewQuotePage({
   searchParams,
@@ -13,8 +14,12 @@ export default async function NewQuotePage({
   const { shipmentId, requestId } = await searchParams;
   // Started from a customer request: the quotation is tied to it.
   const sr = requestId
-    ? await prisma.serviceRequest.findFirst({ where: { id: requestId, quoteId: null, status: { in: ["SUBMITTED", "REVIEWED"] } }, select: { id: true, requestNumber: true, clientId: true } })
+    ? await prisma.serviceRequest.findFirst({ where: { id: requestId, quoteId: null, status: { in: ["SUBMITTED", "REVIEWED"] } }, select: { id: true, requestNumber: true, clientId: true, lines: { select: { service: { select: { code: true, category: true } } } } } })
     : null;
+  // The job type follows the request's service (Import, Export, exemption, other work).
+  const first = sr?.lines.map((l) => l.service).find((s) => s.category !== "GOVERNMENT_TAX") ?? sr?.lines[0]?.service;
+  const kind = first ? freightKindOf(first.code) : null;
+  const defaultType = !first ? undefined : kind === "EXPORT" ? "EXPORT" : kind === "IMPORT" ? "IMPORT" : first.category === "GOVERNMENT_TAX" ? "CUSTOMS_CLEARANCE" : "DOMESTIC";
   const [clients, shipments, purchaseRequests] = await Promise.all([
     prisma.client.findMany({
       orderBy: { name: "asc" },
@@ -62,6 +67,7 @@ export default async function NewQuotePage({
         }))}
         defaultShipmentId={shipmentId}
         defaultClientId={sr?.clientId}
+        defaultType={defaultType}
         serviceRequest={sr ? { id: sr.id, requestNumber: sr.requestNumber } : null}
       />
     </div>
