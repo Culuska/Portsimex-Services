@@ -265,8 +265,13 @@ export default async function DashboardPage() {
   const todos: Todo[] = [];
   const soon = new Date(today.getTime() + 3 * 86_400_000); // due today, tomorrow or the day after
   for (const j of myJobs) {
-    const next = jobNextAction(journeyFactsOf(j));
+    let next = jobNextAction(journeyFactsOf(j));
     if (!next || next.who === "Finance") continue;
+    // Only an Operations Manager sends a job to Finance: officers wait for that review.
+    if (j.status === "COMPLETED" && !can("jobs.supervise")) {
+      if (j.financeStatus !== "RETURNED") continue;
+      next = { ...next, label: "Fix what Finance asked -- your manager sends it again" };
+    }
     const late = j.dueDate && j.dueDate < today && j.status !== "COMPLETED";
     const dueToday = j.dueDate && !late && j.dueDate < new Date(today.getTime() + 86_400_000);
     todos.push({
@@ -278,6 +283,22 @@ export default async function DashboardPage() {
       tone: j.financeStatus === "RETURNED" || late ? "red" : dueToday ? "amber" : undefined,
       rank: j.financeStatus === "RETURNED" || late ? 0 : dueToday ? 1 : 3,
     });
+  }
+  // Operations Managers: completed jobs waiting for their review and hand-over.
+  if (can("jobs.supervise")) {
+    for (const { j, f } of completed) {
+      if (f.financeStatus !== "NOT_SUBMITTED" && f.financeStatus !== "RETURNED") continue;
+      if (myJobs.some((m) => m.id === j.id)) continue;
+      todos.push({
+        key: `review-${j.id}`,
+        href: `/jobs/${j.id}#handover`,
+        what: f.financeStatus === "RETURNED" ? "Correct and send back to Finance" : "Review the completed job and send it to Finance",
+        where: `${j.jobNumber} · ${j.client.name}`,
+        why: f.financeStatus === "RETURNED" ? "Returned by Finance" : j.completedAt ? `Completed ${formatDate(j.completedAt)}` : undefined,
+        tone: f.financeStatus === "RETURNED" ? "red" : "amber",
+        rank: f.financeStatus === "RETURNED" ? 0 : 1,
+      });
+    }
   }
   for (const t of myTasks) {
     if (!t.dueDate || t.dueDate >= soon || t.job.status === "COMPLETED") continue;
