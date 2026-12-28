@@ -15,7 +15,7 @@ import { nextInvoiceNumber } from "@/lib/numbering";
 import { detailsOf, financialsOf, jobFinanceSelect, syncServiceRequestStatus } from "@/lib/jobs";
 import { isExpenseBilled, type InvoiceStatus } from "@/lib/job-finance";
 import {
-  archiveBlocker,
+  archiveBlockers,
   assertJobTransition,
   checkCompleteStage,
   closureBlockers,
@@ -32,6 +32,7 @@ import { canInvoice, canReopen, FINANCE_STATUS_LABEL, type FinanceStatus } from 
 import { notify, unbilledServiceCharges, usersWithPermission } from "@/lib/handover";
 import { CLEAR_INVOICE_APPROVAL } from "@/lib/invoice-approval";
 import { redirect } from "next/navigation";
+import { advanceBalance } from "@/lib/finance-rules";
 import { freightKindOf, freightProcedure, isFreightMode, jobFields, jobFreightMode, procedureLabel } from "@/lib/freight-procedures";
 import { dateValue, fillEmptyDetails } from "@/lib/case-details";
 import { STAGE_EVENTS, stagesToAutoComplete } from "@/lib/case-status";
@@ -178,14 +179,43 @@ export async function setJobArchivedAction(jobId: string, archive: boolean): Pro
     select: {
       jobNumber: true,
       status: true,
+      financeStatus: true,
       archivedAt: true,
-      _count: { select: { expenseRequests: { where: { status: { notIn: ["REJECTED", "CANCELLED", "CLOSED"] } } } } },
+      ...jobFinanceSelect,
+      advances: { select: { amount: true, applications: { select: { amount: true } }, refunds: { select: { amount: true } } } },
     },
   });
   if (!!job.archivedAt === archive) return ok;
   if (archive) {
-    const blocker = archiveBlocker(job.status, job._count.expenseRequests);
-    if (blocker) return { error: blocker };
+    const [openMoneyRequests, unpaidCosts] = await Promise.all([
+      prisma.expenseRequest.count({ where: { jobId, status: { notIn: ["REJECTED", "CANCELLED", "CLOSED"] } } }),
+      // Lines on a supplier bill are paid through the bill; their own status doesn't change.
+      prisma.expense.count({
+        where: {
+          jobId,
+          OR: [
+            { status: "PENDING_APPROVAL" },
+            { supplierBillId: null, status: { in: ["PENDING", "APPROVED"] } },
+            { status: { not: "REJECTED" }, supplierBill: { status: { in: ["OPEN", "PARTIALLY_PAID"] } } },
+          ],
+        },
+      }),
+    ]);
+    const money = financialsOf(job);
+    const unusedAdvances = job.advances.filter(
+      (a) => advanceBalance(Number(a.amount), a.applications.map((p) => Number(p.amount)), a.refunds.map((r) => Number(r.amount))).remaining > 0.005,
+    ).length;
+    const blockers = archiveBlockers({
+      status: job.status,
+      financiallyClosed: job.financeStatus === "FINANCIALLY_CLOSED",
+      openMoneyRequests,
+      unpaidCosts,
+      unbilledBillableCosts: money.unbilledBillableCosts,
+      draftInvoiceLines: money.draftLines,
+      outstanding: money.outstanding,
+      unusedAdvances,
+    });
+    if (blockers.length > 0) return { error: `Can't archive yet: ${blockers.join(" ")}` };
   }
   await prisma.$transaction(async (tx) => {
     await tx.job.update({ where: { id: jobId }, data: { archivedAt: archive ? new Date() : null } });

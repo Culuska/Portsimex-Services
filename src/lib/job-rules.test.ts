@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  archiveBlocker,
+  archiveBlockers,
   assertJobTransition,
   checkCompleteStage,
   closureBlockers,
@@ -133,11 +133,17 @@ describe("SLA", () => {
   });
 });
 
-describe("archiveBlocker", () => {
-  it("allows only finished jobs with no open money requests", () => {
-    expect(archiveBlocker("CLOSED", 0)).toBeNull();
-    expect(archiveBlocker("CANCELLED", 0)).toBeNull();
-    expect(archiveBlocker("COMPLETED", 0)).toMatch(/closed or cancelled/);
-    expect(archiveBlocker("CANCELLED", 1)).toMatch(/still open/);
+describe("archiveBlockers", () => {
+  const clean = { status: "CLOSED" as const, financiallyClosed: true, openMoneyRequests: 0, unpaidCosts: 0, unbilledBillableCosts: 0, draftInvoiceLines: 0, outstanding: 0, unusedAdvances: 0 };
+  it("allows finished jobs with no money open", () => {
+    expect(archiveBlockers(clean)).toEqual([]);
+    expect(archiveBlockers({ ...clean, status: "CANCELLED", financiallyClosed: false })).toEqual([]);
+  });
+  it("refuses unfinished jobs and open money", () => {
+    expect(archiveBlockers({ ...clean, status: "COMPLETED" })).toHaveLength(1);
+    expect(archiveBlockers({ ...clean, financiallyClosed: false })).toHaveLength(1);
+    for (const key of ["openMoneyRequests", "unpaidCosts", "unbilledBillableCosts", "draftInvoiceLines", "outstanding", "unusedAdvances"] as const) {
+      expect(archiveBlockers({ ...clean, status: "CANCELLED", [key]: 1 }), key).toHaveLength(1);
+    }
   });
 });
