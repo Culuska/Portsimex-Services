@@ -4,32 +4,35 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSyncExternalStore } from "react";
 import type { Role } from "@/lib/roles";
+import { Icon } from "@/components/icons";
 
-type NavLink = { href: string; label: string; anyOf?: string[] };
+type NavLink = { href: string; label: string; anyOf?: string[]; icon?: string };
 
 // The menu is grouped by what people do, in plain words; each link shows
 // only to users holding one of its permissions (pages and actions enforce
 // the same permissions server-side), so every person sees only their own
 // department's pages. Old screens from the first version of the app sit in
 // their own group, for full-access users only.
-const GROUPS: { key: string; label: string; links: NavLink[] }[] = [
+const GROUPS: { key: string; label: string; icon: string; links: NavLink[] }[] = [
   {
     key: "work",
+    icon: "jobs",
     label: "Work",
     links: [
-      { href: "/overview", label: "Operations summary", anyOf: ["reports.operational"] },
-      { href: "/jobs", label: "Jobs", anyOf: ["jobs.view"] },
-      { href: "/import", label: "Import", anyOf: ["jobs.view"] },
-      { href: "/export", label: "Export", anyOf: ["jobs.view"] },
-      { href: "/fleet", label: "Fleet", anyOf: ["jobs.view"] },
-      { href: "/expense-requests", label: "Expense requests", anyOf: ["expenses.create", "expenses.approve", "expenses.pay"] },
-      { href: "/service-requests", label: "Customer requests", anyOf: ["requests.manage", "requests.approve"] },
-      { href: "/cases", label: "Government cases", anyOf: ["jobs.view"] },
-      { href: "/reminders", label: "Follow-ups", anyOf: ["jobs.view"] },
+      { icon: "summary", href: "/overview", label: "Operations summary", anyOf: ["reports.operational"] },
+      { icon: "jobs", href: "/jobs", label: "Jobs", anyOf: ["jobs.view"] },
+      { icon: "import", href: "/import", label: "Import", anyOf: ["jobs.view"] },
+      { icon: "export", href: "/export", label: "Export", anyOf: ["jobs.view"] },
+      { icon: "fleet", href: "/fleet", label: "Fleet", anyOf: ["jobs.view"] },
+      { icon: "wallet", href: "/expense-requests", label: "Expense requests", anyOf: ["expenses.create", "expenses.approve", "expenses.pay"] },
+      { icon: "inbox", href: "/service-requests", label: "Customer requests", anyOf: ["requests.manage", "requests.approve"] },
+      { icon: "government", href: "/cases", label: "Government cases", anyOf: ["jobs.view"] },
+      { icon: "clock", href: "/reminders", label: "Follow-ups", anyOf: ["jobs.view"] },
     ],
   },
   {
     key: "customers",
+    icon: "customers",
     label: "Customers",
     links: [
       { href: "/clients", label: "Customers", anyOf: ["clients.view"] },
@@ -38,6 +41,7 @@ const GROUPS: { key: string; label: string; links: NavLink[] }[] = [
   },
   {
     key: "finance",
+    icon: "finance",
     label: "Finance",
     links: [
       { href: "/finance/handover", label: "Jobs from Operations", anyOf: ["invoices.manage", "finance.view"] },
@@ -55,6 +59,7 @@ const GROUPS: { key: string; label: string; links: NavLink[] }[] = [
   },
   {
     key: "suppliers",
+    icon: "suppliers",
     label: "Suppliers",
     links: [
       { href: "/vendors", label: "Suppliers", anyOf: ["vendors.manage"] },
@@ -63,6 +68,7 @@ const GROUPS: { key: string; label: string; links: NavLink[] }[] = [
   },
   {
     key: "admin",
+    icon: "settings",
     label: "Settings",
     links: [
       { href: "/users", label: "Users & roles", anyOf: ["users.manage"] },
@@ -76,6 +82,7 @@ const GROUPS: { key: string; label: string; links: NavLink[] }[] = [
   },
   {
     key: "old",
+    icon: "archive",
     label: "Old screens",
     links: [
       { href: "/shipments", label: "Shipments (old)", anyOf: ["__admin__"] },
@@ -86,8 +93,10 @@ const GROUPS: { key: string; label: string; links: NavLink[] }[] = [
   },
 ];
 
-const NEW_WORK: NavLink = { href: "/work/new", label: "+ New work", anyOf: ["requests.manage"] };
-const DASHBOARD: NavLink = { href: "/", label: "My work", anyOf: ["jobs.view", "finance.view", "invoices.view", "expenses.view", "clients.view"] };
+const NEW_WORK: NavLink = { href: "/work/new", label: "New work", anyOf: ["requests.manage"] };
+const HOME_PERMS = ["jobs.view", "finance.view", "invoices.view", "expenses.view", "clients.view"];
+const DASHBOARD: NavLink = { href: "/", label: "Dashboard", anyOf: HOME_PERMS, icon: "dashboard" };
+const MY_WORK: NavLink = { href: "/my-work", label: "My work", anyOf: HOME_PERMS, icon: "mywork" };
 
 // Roles scoped to the ministry-clearance module get a focused menu instead
 // of the full internal ops app (which shows every client's data).
@@ -136,28 +145,33 @@ function parseOpen(raw: string): string[] {
 }
 
 function linkClass(active: boolean, nested = false) {
-  return `block rounded-md ${nested ? "py-1.5 pl-6 pr-3" : "px-3 py-2"} text-sm font-medium transition-colors ${
+  return `flex items-center gap-2.5 rounded-md ${nested ? "py-1.5 pl-3 pr-3" : "px-3 py-2"} text-sm font-medium transition-colors ${
     active ? "bg-brand-600 text-white" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
   }`;
 }
+const iconLink = (active: boolean) =>
+  `flex h-10 w-10 items-center justify-center rounded-md transition-colors ${active ? "bg-brand-600 text-white" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"}`;
 
 export default function Nav({
   role,
   permissions,
   fullAccess,
   onNavigate,
+  collapsed = false,
 }: {
   role: Role;
   permissions: string[];
   fullAccess: boolean;
   onNavigate?: () => void;
+  /** Icons only (the desktop menu can be shrunk). */
+  collapsed?: boolean;
 }) {
   const pathname = usePathname();
   // "Users & Roles" is for the Super Admin only, even among full-access accounts.
   const allowed = (l: NavLink) =>
     l.anyOf?.includes("users.manage") ? permissions.includes("users.manage") : fullAccess || !l.anyOf || l.anyOf.some((p) => permissions.includes(p));
   const groups = GROUPS.map((g) => ({ ...g, links: g.links.filter(allowed) })).filter((g) => g.links.length > 0);
-  const all = groups.flatMap((g) => g.links);
+  const all = [DASHBOARD, MY_WORK, ...groups.flatMap((g) => g.links)];
 
   // The most specific matching link wins (/finance/bills over /finance).
   const matches = (href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
@@ -184,30 +198,79 @@ export default function Nav({
     );
   }
 
+  if (collapsed) {
+    return (
+      <nav className="flex flex-col items-center gap-1" aria-label="Main">
+        {allowed(NEW_WORK) && (
+          <Link href={NEW_WORK.href} title={NEW_WORK.label} aria-label={NEW_WORK.label} className="mb-2 flex h-10 w-10 items-center justify-center rounded-md bg-accent-600 text-white hover:bg-accent-700">
+            <Icon name="plus" />
+          </Link>
+        )}
+        {[DASHBOARD, MY_WORK].filter(allowed).map((l) => (
+          <Link key={l.href} href={l.href} title={l.label} aria-label={l.label} className={iconLink(isActive(l.href))}>
+            <Icon name={l.icon!} />
+          </Link>
+        ))}
+        <span className="my-1 h-px w-8 bg-zinc-200 dark:bg-zinc-800" />
+        {groups.flatMap((g) =>
+          g.key === "work"
+            ? g.links.map((l) => (
+                <Link key={l.href} href={l.href} title={l.label} aria-label={l.label} className={iconLink(isActive(l.href))}>
+                  <Icon name={l.icon ?? g.icon} />
+                </Link>
+              ))
+            : [
+                <Link key={g.key} href={g.links[0].href} title={g.label} aria-label={g.label} className={iconLink(activeGroup === g.key)}>
+                  <Icon name={g.icon} />
+                </Link>,
+              ],
+        )}
+      </nav>
+    );
+  }
+
   return (
-    <nav className="flex flex-col gap-1">
+    <nav className="flex flex-col gap-0.5" aria-label="Main">
       {allowed(NEW_WORK) && (
         <Link
           href={NEW_WORK.href}
           onClick={onNavigate}
-          className={`mb-2 block rounded-md px-3 py-2 text-center text-sm font-semibold transition-colors ${
-            matches(NEW_WORK.href) ? "bg-brand-700 text-white" : "bg-brand-600 text-white hover:bg-brand-700"
-          }`}
+          className={`mb-3 flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors ${matches(NEW_WORK.href) ? "bg-accent-700" : "bg-accent-600 hover:bg-accent-700"}`}
         >
+          <Icon name="plus" className="h-4 w-4" />
           {NEW_WORK.label}
         </Link>
       )}
-      {allowed(DASHBOARD) && (
-        <Link href="/" onClick={onNavigate} className={linkClass(pathname === "/")}>
-          {DASHBOARD.label}
+      {[DASHBOARD, MY_WORK].filter(allowed).map((l) => (
+        <Link key={l.href} href={l.href} onClick={onNavigate} className={linkClass(isActive(l.href))}>
+          <Icon name={l.icon!} className="h-[18px] w-[18px]" />
+          {l.label}
         </Link>
-      )}
+      ))}
       {groups.map((g) => {
+        // Work is the daily section: always open, under a heading.
+        if (g.key === "work") {
+          return (
+            <div key={g.key} className="mt-3">
+              <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">{g.label}</p>
+              <div className="flex flex-col gap-0.5">
+                {g.links.map((l) => (
+                  <Link key={l.href} href={l.href} onClick={onNavigate} className={linkClass(isActive(l.href))}>
+                    <Icon name={l.icon ?? g.icon} className="h-[18px] w-[18px]" />
+                    {l.label}
+                  </Link>
+                ))}
+              </div>
+              <span className="mx-3 mt-3 block h-px bg-zinc-200 dark:bg-zinc-800" />
+            </div>
+          );
+        }
         // A department with a single page is just a link.
         if (g.links.length === 1) {
           const l = g.links[0];
           return (
             <Link key={g.key} href={l.href} onClick={onNavigate} className={linkClass(isActive(l.href))}>
+              <Icon name={g.icon} className="h-[18px] w-[18px]" />
               {l.label}
             </Link>
           );
@@ -219,20 +282,20 @@ export default function Nav({
               type="button"
               onClick={() => toggle(g.key)}
               aria-expanded={expanded}
-              className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm font-semibold transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800 ${
-                activeGroup === g.key ? "text-brand-700 dark:text-brand-300" : "text-zinc-800 dark:text-zinc-200"
+              className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm font-medium transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800 ${
+                activeGroup === g.key ? "text-brand-700 dark:text-brand-300" : "text-zinc-700 dark:text-zinc-200"
               }`}
             >
-              <span>{g.label}</span>
-              <span className="flex items-center gap-2 text-xs font-normal text-zinc-400">
-                {!expanded && g.links.length}
-                <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden className={`transition-transform ${expanded ? "rotate-90" : ""}`}>
-                  <path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" />
-                </svg>
+              <span className="flex items-center gap-2.5">
+                <Icon name={g.icon} className="h-[18px] w-[18px]" />
+                {g.label}
               </span>
+              <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden className={`text-zinc-400 transition-transform ${expanded ? "rotate-90" : ""}`}>
+                <path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              </svg>
             </button>
             {expanded && (
-              <div className="mt-0.5 flex flex-col gap-0.5">
+              <div className="mb-1 ml-5 mt-0.5 flex flex-col gap-0.5 border-l border-zinc-200 pl-2 dark:border-zinc-800">
                 {g.links.map((l) => (
                   <Link key={l.href} href={l.href} onClick={onNavigate} className={linkClass(isActive(l.href), true)}>
                     {l.label}

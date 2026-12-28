@@ -11,14 +11,12 @@ export default function MobileMenu({
   permissions,
   fullAccess,
   userName,
-  userRole,
   unreadCount,
 }: {
   role: Role;
   permissions: string[];
   fullAccess: boolean;
   userName?: string | null;
-  userRole: string;
   unreadCount: number;
 }) {
   const [open, setOpen] = useState(false);
@@ -96,7 +94,7 @@ export default function MobileMenu({
                 )}
               </Link>
               <p className="text-sm font-medium text-zinc-900 dark:text-zinc-50">{userName}</p>
-              <p className="text-xs text-zinc-500">{userRole}</p>
+              <p className="text-xs text-zinc-500">Account settings</p>
               <div className="mt-2">
                 <SignOutButton />
               </div>

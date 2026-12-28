@@ -14,10 +14,12 @@ const FILTERS = [
   ["cancelled", "Cancelled"],
 ] as const;
 
-export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
+export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ f?: string; q?: string }> }) {
   await requirePermission("invoices.view");
-  const { f = "all" } = await searchParams;
+  const { f = "all", q } = await searchParams;
+  const term = q?.trim();
   const invoices = await prisma.invoice.findMany({
+    where: term ? { OR: [{ invoiceNumber: { contains: term, mode: "insensitive" } }, { client: { name: { contains: term, mode: "insensitive" } } }] } : undefined,
     orderBy: { issueDate: "desc" },
     include: {
       client: true,

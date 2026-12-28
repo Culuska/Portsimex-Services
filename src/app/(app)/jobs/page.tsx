@@ -49,6 +49,13 @@ function statusFilter(key: string): Prisma.JobWhereInput {
       return { status: ACTIVE, dueDate: { lt: today.start } };
     case "waiting":
       return { status: "WAITING" };
+    // Not tabs: opened from the dashboards.
+    case "unassigned":
+      return { status: ACTIVE, responsibleId: null };
+    case "tofinance":
+      return { status: "COMPLETED", financeStatus: { in: ["NOT_SUBMITTED", "RETURNED"] } };
+    case "withfinance":
+      return { status: "COMPLETED", financeStatus: { in: ["PENDING_REVIEW", "UNDER_REVIEW", "AMENDMENT_REQUESTED"] } };
     case "completed":
     case "billing":
     case "payment":
@@ -88,6 +95,8 @@ const FILTER_GROUPS = [
   ],
 ] as const;
 const COUNTED = ["active", "today", "overdue", "waiting"] as const;
+// Lists opened from the dashboards (no tab of their own).
+const EXTRA_LISTS: Record<string, string> = { unassigned: "Not assigned", tofinance: "Done, not sent to Finance", withfinance: "With Finance" };
 
 function initials(name: string) {
   return name
@@ -98,10 +107,10 @@ function initials(name: string) {
     .join("");
 }
 
-export default async function JobsPage({ searchParams }: { searchParams: Promise<{ f?: string; cat?: string; mine?: string; q?: string; op?: string; who?: string }> }) {
+export default async function JobsPage({ searchParams }: { searchParams: Promise<{ f?: string; cat?: string; mine?: string; q?: string; op?: string; who?: string; svc?: string }> }) {
   const me = await requirePermission("jobs.view");
   const session = { user: me };
-  const { f = "active", cat, mine, q, op, who } = await searchParams;
+  const { f = "active", cat, mine, q, op, who, svc } = await searchParams;
   const queue = op && op in OPERATION_QUEUES ? (op as OperationQueue) : undefined;
   const category = SERVICE_CATEGORIES.includes(cat as ServiceCategory) ? (cat as ServiceCategory) : undefined;
 
@@ -110,6 +119,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     ...statusFilter(f),
     archivedAt: f === "archived" ? { not: null } : null,
     ...(category ? { service: { category } } : {}),
+    ...(svc ? { serviceId: svc } : {}),
     ...(mine ? { responsibleId: session.user.id } : who ? { responsibleId: who } : {}),
     ...(q ? { OR: [{ jobNumber: { contains: q, mode: "insensitive" } }, { title: { contains: q, mode: "insensitive" } }, { client: { name: { contains: q, mode: "insensitive" } } }] } : {}),
   };
@@ -145,7 +155,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
 
   const qs = (patch: Record<string, string | undefined>) => {
     const p = new URLSearchParams();
-    const merged = { f, cat, mine, q, op: queue, ...patch };
+    const merged = { f, cat, mine, q, op: queue, who, svc, ...patch };
     for (const [k, v] of Object.entries(merged)) if (v) p.set(k, v);
     return `/jobs?${p.toString()}`;
   };
@@ -168,6 +178,14 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         action={<ButtonLink href="/service-requests/new">+ New service request</ButtonLink>}
       />
 
+      {(EXTRA_LISTS[f] || who || svc) && (
+        <p className="mb-3 flex flex-wrap items-center gap-2 rounded-md bg-brand-50 px-3 py-2 text-sm text-brand-900 dark:bg-brand-950/40 dark:text-brand-200">
+          Showing: {[EXTRA_LISTS[f], who ? `jobs of ${(await prisma.user.findUnique({ where: { id: who }, select: { name: true } }))?.name ?? "one person"}` : null, svc ? (await prisma.serviceDefinition.findUnique({ where: { id: svc }, select: { name: true } }))?.name : null].filter(Boolean).join(" · ")}
+          <Link href="/jobs" className="ml-auto font-medium underline">
+            Show all jobs
+          </Link>
+        </p>
+      )}
       <nav className="mb-4 flex overflow-x-auto border-b border-zinc-200 dark:border-zinc-800" aria-label="Job lists">
         {FILTER_GROUPS.map((group, gi) => (
           <div key={gi} className={`flex ${gi > 0 ? "ml-2 border-l border-zinc-200 pl-2 dark:border-zinc-800" : ""}`}>

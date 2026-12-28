@@ -10,6 +10,26 @@ whether they see only the jobs given to them.
 
 ---
 
+## Dashboards
+
+**Dashboard** in the menu opens the right one for each person; people allowed
+to see more than one get tabs at the top.
+
+- **Operations** (operations staff): jobs in progress, new requests,
+  unassigned, overdue, ready for Finance, pending approvals; jobs by service;
+  my work today; recent activity; alerts. Officers only see their own jobs.
+- **Finance** (Finance staff): invoiced, payments received, outstanding,
+  overdue, expenses and pending payments for the chosen period, revenue and
+  expenses by month (from the books), collection, work queues, recent
+  transactions with filters, alerts.
+- **Management** (owner, Super Admin, Operations Manager): company figures,
+  the 7-step workflow, service performance, team, alerts and financial
+  performance.
+
+Every number and line opens the list behind it. **My work** lists everything
+waiting for you, most urgent first. The menu can be shrunk to icons with the
+arrow next to the logo.
+
 ## Operations Manager
 
 **New requests**
