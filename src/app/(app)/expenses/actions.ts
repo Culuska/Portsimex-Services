@@ -20,6 +20,7 @@ import { isExpenseBilled, type InvoiceStatus } from "@/lib/job-finance";
 import { syncBillStatus } from "@/lib/finance";
 import { businessDate } from "@/lib/finance-rules";
 import { chargesLocked, chargesLockedMessage, type FinanceStatus } from "@/lib/handover-rules";
+import { notify, usersWithPermission } from "@/lib/handover";
 import { chargePricing } from "@/lib/charge-rules";
 
 const billingTypes = ["NON_BILLABLE", "BILLABLE", "BILLABLE_WITH_MARKUP"] as const;
@@ -208,6 +209,11 @@ export async function createExpenseAction(
       await payoutExpense(tx, created.id, user.id);
     }
     if (created.jobId) await refreshBudgetAlert(tx, created.jobId, user);
+    if (status === "PENDING_APPROVAL") {
+      // Over the job budget, only someone who can authorize payments may approve it.
+      const approvers = await usersWithPermission(overBudget > 0 ? "payments.authorize" : "expenses.approve", tx);
+      await notify(tx, approvers.filter((id) => id !== user.id), created.jobId, `Approve a cost: ${created.description} (${parsed.data.amount.toFixed(2)})${created.job ? ` on ${created.job.jobNumber}` : ""}${overBudget > 0 ? ` -- ${overBudget.toFixed(2)} over the job budget` : ""}.`);
+    }
 
     return created;
   });

@@ -19,7 +19,7 @@ import { nextFinanceNumber } from "@/lib/numbering";
 import { canApproveAmount, hasPermission } from "@/lib/permission-catalog";
 import { makerCheckerError } from "@/lib/maker-checker";
 import { chargesLocked, type FinanceStatus } from "@/lib/handover-rules";
-import { notify, usersWithPermission } from "@/lib/handover";
+import { notify, notifyOnce, usersWithPermission } from "@/lib/handover";
 import { postAdvanceSettlement, settleExpenseFromAdvance } from "@/lib/ledger";
 import { budgetUse, refreshBudgetAlert } from "@/lib/budget";
 import { committedOf, exceptionError, overBudgetBy } from "@/lib/budget-rules";
@@ -208,6 +208,11 @@ export async function decideExpenseRequestAction(id: string, _prev: State, fd: F
     over = overBudgetBy(use.budget, committedOf(use), Number(r.amount));
     const reason = text(fd, "overBudgetReason", 500);
     const e = exceptionError(over, hasPermission(user.grant, "payments.authorize"), reason);
+    if (e && !hasPermission(user.grant, "payments.authorize")) {
+      const authorizers = (await usersWithPermission("payments.authorize")).filter((u) => u !== user.id && u !== r.requestedById);
+      await notifyOnce(prisma, authorizers, r.jobId, `${r.requestNumber} (${r.job.jobNumber}) takes the job ${over.toFixed(2)} over its budget -- approve the exception or ask for the budget to be raised.`, `ERX:${r.id}`);
+      return { error: `${e} Finance has been notified.` };
+    }
     if (e) return { error: e };
     if (over > 0) exception = { overBudgetApprovedById: user.id, overBudgetApprovedAt: new Date(), overBudgetReason: reason };
   }
@@ -373,6 +378,11 @@ export async function verifySpentAction(id: string, _prev: State, fd: FormData):
     const over = overBudgetBy(use.budget, committedOf(use), -diff);
     const reason = text(fd, "overBudgetReason", 500);
     const e = exceptionError(over, hasPermission(user.grant, "payments.authorize"), reason);
+    if (e && !hasPermission(user.grant, "payments.authorize")) {
+      const authorizers = (await usersWithPermission("payments.authorize")).filter((u) => u !== user.id && u !== r.requestedById);
+      await notifyOnce(prisma, authorizers, r.jobId, `${r.requestNumber} (${r.job.jobNumber}) overspend takes the job ${over.toFixed(2)} over its budget -- approve the exception or ask for the budget to be raised.`, `ERS:${r.id}`);
+      return { error: `${e} Finance has been notified.` };
+    }
     if (e) return { error: e };
     if (over > 0) exception = { overBudgetApprovedById: user.id, overBudgetApprovedAt: new Date(), overBudgetReason: reason };
   }

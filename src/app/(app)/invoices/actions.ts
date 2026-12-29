@@ -16,7 +16,7 @@ import { advanceRemaining, clientOutstanding, syncInvoiceStatus } from "@/lib/fi
 import { audit } from "@/lib/audit";
 import { getSettings } from "@/lib/settings";
 import { approverError, CLEAR_INVOICE_APPROVAL, invoiceApprovalState } from "@/lib/invoice-approval";
-import { notify, usersWithPermission } from "@/lib/handover";
+import { notify, notifyOnce, usersWithPermission } from "@/lib/handover";
 
 const paymentMethods = [
   "BANK_TRANSFER",
@@ -150,7 +150,9 @@ export async function issueInvoiceAction(id: string): Promise<State> {
   }
   const credit = creditState(draft.client.creditLimit === null ? null : Number(draft.client.creditLimit), await clientOutstanding(prisma, draft.clientId), invoiceGrandTotal(draft));
   if (credit?.over && !hasPermission(user.grant, "payments.authorize")) {
-    return { error: `Over the credit limit: ${draft.client.name} would owe ${credit.after.toFixed(2)} against a limit of ${credit.limit.toFixed(2)}. A manager who can authorize payments must issue this invoice.` };
+    const authorizers = (await usersWithPermission("payments.authorize")).filter((u) => u !== user.id);
+    await notifyOnce(prisma, authorizers, draft.items.find((i) => i.jobId)?.jobId ?? null, `${draft.invoiceNumber} for ${draft.client.name} is over their credit limit (${credit.after.toFixed(2)} of ${credit.limit.toFixed(2)}) -- issue it if you approve.`, `CL:${draft.id}`);
+    return { error: `Over the credit limit: ${draft.client.name} would owe ${credit.after.toFixed(2)} against a limit of ${credit.limit.toFixed(2)}. A manager who can authorize payments must issue this invoice -- they have been notified.` };
   }
   await prisma.$transaction(async (tx) => {
     const inv = await tx.invoice.findUniqueOrThrow({ where: { id }, include: { items: true } });

@@ -138,6 +138,16 @@ export async function usersWithPermission(permission: Permission, db: Db = prism
   return users.map((u) => u.id);
 }
 
+/**
+ * Ask for an approval once per item: a person who is blocked and tries again
+ * doesn't send the same request twice. `key` names the item (e.g. "QP:<quoteId>").
+ */
+export async function notifyOnce(db: Db, userIds: string[], jobId: string | null, message: string, key: string) {
+  const ids = [...new Set(userIds)];
+  if (ids.length === 0) return;
+  await db.notification.createMany({ data: ids.map((userId) => ({ userId, jobId, type: "APPROVAL_NEEDED" as const, message, dedupeKey: `${key}:${userId}` })), skipDuplicates: true });
+}
+
 export async function notify(db: Db, userIds: string[], jobId: string | null, message: string) {
   const ids = [...new Set(userIds)];
   if (ids.length === 0) return;

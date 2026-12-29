@@ -10,7 +10,7 @@ import { SERVICE_TYPES } from "@/lib/services";
 import { audit } from "@/lib/audit";
 import { hasPermission } from "@/lib/permission-catalog";
 import { makerCheckerError } from "@/lib/maker-checker";
-import { notify, usersWithPermission } from "@/lib/handover";
+import { notify, notifyOnce, usersWithPermission } from "@/lib/handover";
 import { isRateActive, pricingBlock, quoteMove, type QuoteMove, type QuoteStatus } from "@/lib/agreement-rules";
 
 const shipmentTypes = ["IMPORT", "EXPORT", "TRANSSHIPMENT", "DOMESTIC", "CUSTOMS_CLEARANCE"] as const;
@@ -178,7 +178,11 @@ export async function quoteMoveAction(id: string, _prev: State, formData: FormDa
   const base = quote.items.filter((i) => !i.variationId);
   if (move === "send" || move === "accept") {
     const block = pricingBlock(base.map((i) => ({ description: i.description, unitPrice: Number(i.unitPrice), agreedPrice: i.agreedPrice === null ? null : Number(i.agreedPrice) })), !!quote.pricingApprovedAt);
-    if (block) return { error: block };
+    if (block) {
+      const finance = (await usersWithPermission("payments.authorize")).filter((u) => u !== user.id);
+      await notifyOnce(prisma, finance, null, `${quote.quoteNumber}: prices below the customer's agreed rate -- approve the pricing so it can be sent.`, `QP:${quote.id}`);
+      return { error: `${block} Finance has been notified.` };
+    }
   }
   const note = String(formData.get("note") ?? "").trim().slice(0, 500);
   if (move === "accept" && note.length < 3) return { error: "Say how the customer accepted (e.g. signed copy, email of 12 Jan)." };

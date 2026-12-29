@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/session";
+import { notify, usersWithPermission } from "@/lib/handover";
 import { SERVICE_TYPES, RATE_BASED_SERVICE_TYPES, AGREEMENT_TYPES } from "@/lib/services";
 import { deriveMnemonicBase, resolveMnemonicCollision } from "@/lib/client-mnemonic";
 
@@ -78,7 +79,7 @@ export async function createClientAction(
   _prevState: { error: string | null },
   formData: FormData,
 ): Promise<{ error: string | null }> {
-  await requirePermission("clients.manage");
+  const user = await requirePermission("clients.manage");
   const parsed = parseClientForm(formData);
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Invalid input" };
@@ -116,6 +117,7 @@ export async function createClientAction(
     },
   });
 
+  await notify(prisma, (await usersWithPermission("requests.approve")).filter((id) => id !== user.id), null, `New customer ${client.name} to check and activate.`);
   revalidatePath("/clients");
   redirect(`/clients/${client.id}`);
 }
