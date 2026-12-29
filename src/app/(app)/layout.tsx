@@ -54,7 +54,7 @@ export default async function AppLayout({
         />
       </div>
       <Sidebar role={session.user.role} permissions={me.grant.permissions} fullAccess={me.grant.fullAccess} userName={me.name} unreadCount={unreadCount} />
-      <main className="flex-1 overflow-x-hidden p-4 sm:p-8 print:p-0">
+      <main className="flex-1 overflow-x-hidden p-4 pb-28 sm:p-8 sm:pb-28 print:p-0">
         {mfaNudge && (
           <p className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900 print:hidden dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
             Your role can approve or move money, so two-factor login is required for those actions.{" "}
