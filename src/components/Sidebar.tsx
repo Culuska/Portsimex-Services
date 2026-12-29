@@ -40,7 +40,7 @@ export default function Sidebar({ role, permissions, fullAccess, userName, unrea
   const initial = userName.trim().charAt(0).toUpperCase() || "?";
   return (
     <aside
-      className={`sticky top-0 hidden h-screen shrink-0 flex-col justify-between overflow-y-auto border-r border-zinc-200 bg-white py-4 transition-[width] print:!hidden sm:flex dark:border-zinc-800 dark:bg-zinc-950 ${collapsed ? "w-[72px] px-2" : "w-60 px-3"}`}
+      className={`sticky top-0 hidden h-screen shrink-0 flex-col justify-between overflow-y-auto border-r border-zinc-200 bg-white pt-4 pb-20 transition-[width] print:!hidden sm:flex dark:border-zinc-800 dark:bg-zinc-950 ${collapsed ? "w-[72px] px-2" : "w-60 px-3"}`}
     >
       <div>
         <div className={`mb-5 flex items-center ${collapsed ? "flex-col gap-3" : "justify-between px-2"}`}>
